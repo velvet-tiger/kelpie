@@ -36,9 +36,11 @@ import { formatDateTime } from '../../lib/dates.ts'
  * links still navigate, and stop the row click so opening a person does not
  * also open the submission.
  *
- * What the spam check held is a second list, behind the Spam button. Those rows
- * link no records, so they show the reason and a Release button in place of the
- * person and company.
+ * What is held as spam is a second list, behind the Spam button: what the spam
+ * check caught, what a blocked sender sent, and what a member marked. Those
+ * rows link no records, so they show the reason and a Release button in place
+ * of the person and company. Marking one accepted submission as spam is on
+ * its own page, because it asks which linked records to delete.
  *
  * Each row has a checkbox, and the ticked rows can be deleted together. A
  * selection is of the rows on screen only: it is cleared when the list, the
@@ -52,7 +54,7 @@ const MAX_PAGE = 200
 export interface SubmissionsTableProps {
   readonly form: Form
   readonly submissions: RecordListResult<FormSubmission>
-  /** The submissions the spam check held. */
+  /** The submissions held as spam. */
   readonly spam: RecordListResult<FormSubmission>
 }
 
@@ -241,7 +243,7 @@ export function SubmissionsTable({
         title="Submissions"
         description={
           view === 'spam'
-            ? 'Submissions the spam check held. Nothing was written to your CRM. Release one to process it as a normal submission. A held submission is deleted after 30 days.'
+            ? 'Submissions held as spam: caught by the spam check, sent from a blocked address, or marked by a member. Release one to process it as a normal submission. A held submission is deleted after 30 days.'
             : 'Inbound answers, and the records each one created or matched. Click a row to open it.'
         }
       />

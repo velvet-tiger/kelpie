@@ -1,19 +1,27 @@
 import {
   createFormBody,
+  formBlockedSenderBody,
+  formBlockedSenderSchema,
   formBody,
   formSchema,
+  formSubmissionMarkedSpamSchema,
   formSubmissionSchema,
   formSubmissionsDeletedSchema,
+  markFormSubmissionSpamBody,
 } from '@kelpie/schemas'
 import type {
   CreateFormInput,
   Form,
+  FormBlockedSender,
+  FormBlockedSenderInput,
   FormFieldInput,
   FormInput,
   FormSubmission,
   FormSubmissionLinkTarget,
+  FormSubmissionMarkedSpam,
   FormSubmissionsDeleted,
   FormSubmissionStatus,
+  MarkFormSubmissionSpamInput,
 } from '@kelpie/schemas'
 import {
   useMutation,
@@ -261,6 +269,128 @@ export function useReleaseFormSubmission(): MutationResult<
       for (const name of RELEASE_TOUCHES) {
         void queryClient.invalidateQueries({ queryKey: [name] })
       }
+    },
+  })
+
+  return {
+    run: (input) => {
+      mutation.mutate(input)
+    },
+    runAsync: (input) => mutation.mutateAsync(input),
+    isPending: mutation.isPending,
+    error: toError(mutation.error),
+  }
+}
+
+export interface MarkSubmissionSpamArguments extends MarkFormSubmissionSpamInput {
+  readonly formId: string
+  readonly submissionId: string
+}
+
+/**
+ * Marks an accepted submission as spam, the opposite of a release.
+ *
+ * Not optimistic: the request can delete records and can be refused for any
+ * one of them. The answer is the held submission, written into its own read,
+ * so the page shows the spam notice at once. The CRM lists the deletes can
+ * touch go stale, and so does the block list when the sender was blocked.
+ */
+export function useMarkFormSubmissionSpam(): MutationResult<
+  MarkSubmissionSpamArguments,
+  FormSubmissionMarkedSpam
+> {
+  const client = useApiClient()
+  const queryClient = useQueryClient()
+  const mutation = useMutation({
+    mutationFn: ({ formId, submissionId, ...input }: MarkSubmissionSpamArguments) =>
+      client.post(
+        `/forms/${formId}/submissions/${submissionId}/mark-spam`,
+        markFormSubmissionSpamBody(input),
+        formSubmissionMarkedSpamSchema.parse,
+      ),
+    onSuccess: ({ submission, deletedRecordIds, blockedSender }) => {
+      queryClient.setQueryData(
+        ['forms', 'submissions', submission.formId, submission.id],
+        submission,
+      )
+      void queryClient.invalidateQueries({
+        queryKey: ['forms', 'submissions', submission.formId],
+        predicate: (query) => query.queryKey[3] !== submission.id,
+      })
+      void queryClient.invalidateQueries({ queryKey: ['form-submissions'] })
+
+      if (deletedRecordIds.length > 0) {
+        for (const name of RELEASE_TOUCHES) {
+          void queryClient.invalidateQueries({ queryKey: [name] })
+        }
+      }
+
+      if (blockedSender !== null) {
+        void queryClient.invalidateQueries({ queryKey: BLOCKED_SENDERS_KEY })
+      }
+    },
+  })
+
+  return {
+    run: (input) => {
+      mutation.mutate(input)
+    },
+    runAsync: (input) => mutation.mutateAsync(input),
+    isPending: mutation.isPending,
+    error: toError(mutation.error),
+  }
+}
+
+/** The React Query key of the block list, and the prefix of every page of it. */
+const BLOCKED_SENDERS_KEY = ['form-blocked-senders'] as const
+
+/** The workspace's blocked senders, newest first: `GET /v1/form-blocked-senders`. */
+export function useFormBlockedSenders(): RecordListResult<FormBlockedSender> {
+  return usePagedList<FormBlockedSender>({
+    queryKey: [...BLOCKED_SENDERS_KEY, 'list'],
+    path: '/form-blocked-senders',
+    decode: formBlockedSenderSchema.parse,
+    query: {},
+  })
+}
+
+/**
+ * Blocks an address. Not optimistic: the server normalises the address and
+ * answers with the row that already blocks it when there is one, so the
+ * refetch is what shows the list as it is.
+ */
+export function useCreateFormBlockedSender(): MutationResult<
+  FormBlockedSenderInput,
+  FormBlockedSender
+> {
+  const client = useApiClient()
+  const queryClient = useQueryClient()
+  const mutation = useMutation({
+    mutationFn: (input: FormBlockedSenderInput) =>
+      client.post('/form-blocked-senders', formBlockedSenderBody(input), formBlockedSenderSchema.parse),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: BLOCKED_SENDERS_KEY })
+    },
+  })
+
+  return {
+    run: (input) => {
+      mutation.mutate(input)
+    },
+    runAsync: (input) => mutation.mutateAsync(input),
+    isPending: mutation.isPending,
+    error: toError(mutation.error),
+  }
+}
+
+/** Unblocks an address. Submissions already held stay held. */
+export function useDeleteFormBlockedSender(): MutationResult<string, void> {
+  const client = useApiClient()
+  const queryClient = useQueryClient()
+  const mutation = useMutation({
+    mutationFn: (id: string) => client.delete(`/form-blocked-senders/${id}`),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: BLOCKED_SENDERS_KEY })
     },
   })
 

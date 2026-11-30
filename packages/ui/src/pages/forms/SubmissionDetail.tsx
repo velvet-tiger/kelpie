@@ -1,6 +1,6 @@
 import { FORM_SPAM_REASON_LABELS, formFieldDisplayLabel } from '@kelpie/schemas'
 import type { Form, FormField, FormSubmission, FormSubmissionActionEntry } from '@kelpie/schemas'
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
 import { useTimezone } from '../../api/resources/account.ts'
@@ -9,6 +9,7 @@ import {
   useDeleteFormSubmissions,
   useForm,
   useFormSubmission,
+  useMarkFormSubmissionSpam,
   useReleaseFormSubmission,
 } from '../../api/resources/forms.ts'
 import { usePeople } from '../../api/resources/people.ts'
@@ -16,6 +17,8 @@ import { DeleteRecord } from '../../components/DeleteRecord.tsx'
 import { ErrorPanel, LoadingPanel, NotFoundPanel } from '../../components/QueryState.tsx'
 import { SectionHeader } from '../../components/SectionHeader.tsx'
 import { formatDateTime } from '../../lib/dates.ts'
+import { markSpamRecordChoices, submittedEmail } from './markSpamChoices.ts'
+import type { MarkSpamRecordChoice } from './markSpamChoices.ts'
 
 /**
  * One submission: every answer, the records it linked, and the action log.
@@ -94,6 +97,7 @@ function SubmissionDetailView({
   }))
   const remove = useDeleteFormSubmissions()
   const navigate = useNavigate()
+  const [markingSpam, setMarkingSpam] = useState(false)
 
   return (
     <div className="animate-fade-in mx-auto max-w-2xl">
@@ -110,19 +114,43 @@ function SubmissionDetailView({
           title="Submission"
           description={`Received ${formatDateTime(submission.submittedAt, timezone)}.`}
         />
-        <DeleteRecord
-          recordLabel="Submission"
-          recordName="this submission"
-          isPending={remove.isPending}
-          error={remove.error}
-          onConfirm={() => {
-            remove
-              .runAsync({ formId: form.id, submissionIds: [submission.id] })
-              .then(() => navigate(`/forms/${form.id}`))
-              .catch(() => undefined)
+        <div className="flex items-start gap-2">
+          {submission.status === 'accepted' && !markingSpam && (
+            <button
+              type="button"
+              onClick={() => {
+                setMarkingSpam(true)
+              }}
+              className="rounded-md border border-border px-2.5 py-1 text-[12px] font-medium text-ink-muted transition hover:border-warning hover:text-ink"
+            >
+              Mark as spam
+            </button>
+          )}
+          <DeleteRecord
+            recordLabel="Submission"
+            recordName="this submission"
+            isPending={remove.isPending}
+            error={remove.error}
+            onConfirm={() => {
+              remove
+                .runAsync({ formId: form.id, submissionIds: [submission.id] })
+                .then(() => navigate(`/forms/${form.id}`))
+                .catch(() => undefined)
+            }}
+          />
+        </div>
+      </div>
+
+      {submission.status === 'accepted' && markingSpam && (
+        <MarkSpamPanel
+          form={form}
+          submission={submission}
+          nameById={nameById}
+          onClose={() => {
+            setMarkingSpam(false)
           }}
         />
-      </div>
+      )}
 
       <SpamNotice form={form} submission={submission} />
 
@@ -232,7 +260,176 @@ function SubmissionDetailView({
 }
 
 /**
- * What the spam check said about this submission, and the way out.
+ * The confirmation for marking an accepted submission as spam.
+ *
+ * Each linked record has a box. A record the submission created starts
+ * ticked; one it matched, or one nobody recorded, starts clear, because a
+ * delete cannot be undone. Blocking the sender starts ticked, and is offered
+ * only when the submission has an email answer to block.
+ */
+function MarkSpamPanel({
+  form,
+  submission,
+  nameById,
+  onClose,
+}: {
+  readonly form: Form
+  readonly submission: FormSubmission
+  readonly nameById: ReadonlyMap<string, string>
+  readonly onClose: () => void
+}): React.JSX.Element {
+  const markSpam = useMarkFormSubmissionSpam()
+  const choices = markSpamRecordChoices(submission, nameById)
+  const email = submittedEmail(form.fields, submission)
+  const [ticked, setTicked] = useState<ReadonlySet<string>>(
+    () => new Set(choices.filter((choice) => choice.ticked).map((choice) => choice.id)),
+  )
+  const [blockSender, setBlockSender] = useState(email !== null)
+
+  function toggle(id: string): void {
+    setTicked((current) => {
+      const next = new Set(current)
+
+      if (next.has(id)) {
+        next.delete(id)
+      } else {
+        next.add(id)
+      }
+
+      return next
+    })
+  }
+
+  return (
+    <div className="mt-4 rounded-md border border-border bg-surface-raised p-4">
+      <p className="text-[13px] font-medium text-ink">Mark this submission as spam</p>
+      <p className="mt-0.5 text-[12px] text-ink-muted">
+        Kelpie holds it with your other spam and unlinks its records. You can release it later.
+      </p>
+
+      {choices.length > 0 && (
+        <fieldset className="mt-3">
+          <legend className="text-[12px] font-medium text-ink-muted">
+            Delete the records it linked
+          </legend>
+          <ul className="mt-1.5 space-y-1.5">
+            {choices.map((choice) => (
+              <RecordChoice
+                key={choice.id}
+                choice={choice}
+                checked={ticked.has(choice.id)}
+                onToggle={() => {
+                  toggle(choice.id)
+                }}
+              />
+            ))}
+          </ul>
+          <p className="mt-1.5 text-[12px] text-ink-faint">
+            A record you leave unticked stays in your CRM. A deleted record cannot be restored.
+          </p>
+        </fieldset>
+      )}
+
+      {email !== null && (
+        <label className="mt-3 flex items-start gap-2 text-[13px] text-ink">
+          <input
+            type="checkbox"
+            checked={blockSender}
+            onChange={(event) => {
+              setBlockSender(event.target.checked)
+            }}
+            className="mt-0.5 h-3.5 w-3.5 rounded border-border text-accent focus:ring-accent"
+          />
+          <span>
+            Block <span className="font-medium">{email}</span> from future submissions
+          </span>
+        </label>
+      )}
+
+      <p className="mt-3 text-[12px] text-ink-muted">
+        Emails this submission already sent cannot be unsent.
+      </p>
+
+      {markSpam.error !== null && (
+        <div className="mt-3">
+          <ErrorPanel error={markSpam.error} />
+        </div>
+      )}
+
+      <div className="mt-4 flex justify-end gap-2">
+        <button
+          type="button"
+          onClick={onClose}
+          disabled={markSpam.isPending}
+          className="rounded-md px-2.5 py-1 text-[12px] font-medium text-ink-muted hover:text-ink disabled:opacity-50"
+        >
+          Cancel
+        </button>
+        <button
+          type="button"
+          disabled={markSpam.isPending}
+          onClick={() => {
+            markSpam
+              .runAsync({
+                formId: form.id,
+                submissionId: submission.id,
+                deleteRecordIds: choices
+                  .filter((choice) => ticked.has(choice.id))
+                  .map((choice) => choice.id),
+                blockSender: email !== null && blockSender,
+              })
+              .then(onClose)
+              .catch(() => undefined)
+          }}
+          className="rounded-md bg-danger px-3 py-1.5 text-[12px] font-semibold text-danger-fg transition hover:opacity-90 disabled:opacity-50"
+        >
+          {markSpam.isPending ? 'Marking…' : 'Mark as spam'}
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** What the confirmation says beside a record, by whether this submission made it. */
+const ORIGIN_NOTES: Readonly<Record<MarkSpamRecordChoice['origin'], string>> = {
+  created: 'This submission created it.',
+  matched: 'It was in your CRM before this submission.',
+  unknown: 'Kelpie did not record whether this submission created it. Check before you delete.',
+}
+
+function RecordChoice({
+  choice,
+  checked,
+  onToggle,
+}: {
+  readonly choice: MarkSpamRecordChoice
+  readonly checked: boolean
+  readonly onToggle: () => void
+}): React.JSX.Element {
+  return (
+    <li>
+      <label className="flex items-start gap-2 text-[13px] text-ink">
+        <input
+          type="checkbox"
+          checked={checked}
+          onChange={onToggle}
+          className="mt-0.5 h-3.5 w-3.5 rounded border-border text-accent focus:ring-accent"
+        />
+        <span>
+          {choice.label}
+          <span
+            className={`block text-[12px] ${choice.origin === 'unknown' ? 'text-warning' : 'text-ink-faint'}`}
+          >
+            {ORIGIN_NOTES[choice.origin]}
+          </span>
+        </span>
+      </label>
+    </li>
+  )
+}
+
+/**
+ * Why this submission is or was held, and the way out.
  *
  * A held submission shows the reason and a Release button. One a person
  * released keeps its reason, so the page says where it came from.
@@ -255,7 +452,7 @@ function SpamNotice({
   if (submission.status !== 'spam') {
     return (
       <p className="mt-4 rounded-md border border-border bg-surface px-3 py-2 text-[12px] text-ink-muted">
-        The spam check held this submission, and a person released it. Reason it was held:{' '}
+        This submission was held as spam, and a person released it. Reason it was held:{' '}
         {reason}.
       </p>
     )
@@ -265,8 +462,10 @@ function SpamNotice({
     <div className="mt-4 rounded-md border border-warning/40 bg-warning-soft px-3 py-2.5">
       <p className="text-[13px] font-medium text-ink">Held as spam</p>
       <p className="mt-0.5 text-[12px] text-ink-muted">
-        {reason}. Nothing was written to your CRM and no email was sent. If a person sent
-        this, release it: Kelpie then processes it as a normal submission.
+        {submission.spamReason === 'marked_by_member'
+          ? `${reason}. Its records are no longer linked, and any emails it sent were not unsent.`
+          : `${reason}. Nothing was written to your CRM and no email was sent.`}{' '}
+        If a person sent this, release it: Kelpie then processes it as a normal submission.
       </p>
       {release.error !== null && (
         <div className="mt-2">

@@ -1,6 +1,6 @@
 import type { Form } from '@kelpie/schemas'
 import { useState } from 'react'
-import { useNavigate } from 'react-router'
+import { Link, useNavigate } from 'react-router'
 
 import { useTimezone } from '../api/resources/account.ts'
 import { useCreateForm, useForms } from '../api/resources/forms.ts'
@@ -185,6 +185,12 @@ export function FormsPage(): React.JSX.Element {
               visibleKeys={listView.visibleKeys}
               onChange={listView.setVisibleKeys}
             />
+            <Link
+              to="/forms/blocked-senders"
+              className="rounded-md border border-border px-2.5 py-1 text-[12px] font-medium text-ink-muted transition hover:border-border-strong hover:text-ink"
+            >
+              Blocked senders
+            </Link>
           </>
         }
       />
