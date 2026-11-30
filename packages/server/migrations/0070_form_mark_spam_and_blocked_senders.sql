@@ -29,5 +29,5 @@ CREATE TABLE "form_blocked_senders" (
 --> statement-breakpoint
 ALTER TABLE "form_blocked_senders" ADD CONSTRAINT "form_blocked_senders_workspace_id_workspaces_id_fk" FOREIGN KEY ("workspace_id") REFERENCES "public"."workspaces"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "form_blocked_senders" ADD CONSTRAINT "form_blocked_senders_created_by_users_id_fk" FOREIGN KEY ("created_by") REFERENCES "public"."users"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "form_blocked_senders" ADD CONSTRAINT "form_blocked_senders_source_submission_id_form_submissions_id_fk" FOREIGN KEY ("source_submission_id") REFERENCES "public"."form_submissions"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "form_blocked_senders" ADD CONSTRAINT "form_blocked_senders_source_submission_fk" FOREIGN KEY ("source_submission_id") REFERENCES "public"."form_submissions"("id") ON DELETE set null ON UPDATE no action;--> statement-breakpoint
 CREATE UNIQUE INDEX "form_blocked_senders_workspace_email_idx" ON "form_blocked_senders" USING btree ("workspace_id","email");

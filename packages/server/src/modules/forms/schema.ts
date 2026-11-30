@@ -22,6 +22,7 @@ import { sql } from 'drizzle-orm'
 import {
   boolean,
   check,
+  foreignKey,
   index,
   integer,
   jsonb,
@@ -466,7 +467,9 @@ export const formSubmissions = pgTable(
  * matching normalises it, so the unique index is the duplicate check.
  *
  * `created_by` and `source_submission_id` are `set null`: an account deletion
- * or a submission delete must not take the block with it.
+ * or a submission delete must not take the block with it. The second key is
+ * named by hand: the generated name is 64 characters, and Postgres cuts names
+ * at 63.
  */
 export const formBlockedSenders = pgTable(
   'form_blocked_senders',
@@ -478,11 +481,16 @@ export const formBlockedSenders = pgTable(
     email: text('email').notNull(),
     createdAt: createdAt(),
     createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
-    sourceSubmissionId: text('source_submission_id').references(() => formSubmissions.id, {
-      onDelete: 'set null',
-    }),
+    sourceSubmissionId: text('source_submission_id'),
   },
-  (table) => [uniqueIndex('form_blocked_senders_workspace_email_idx').on(table.workspaceId, table.email)],
+  (table) => [
+    uniqueIndex('form_blocked_senders_workspace_email_idx').on(table.workspaceId, table.email),
+    foreignKey({
+      name: 'form_blocked_senders_source_submission_fk',
+      columns: [table.sourceSubmissionId],
+      foreignColumns: [formSubmissions.id],
+    }).onDelete('set null'),
+  ],
 )
 
 /**

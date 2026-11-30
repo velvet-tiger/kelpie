@@ -485,6 +485,8 @@ describe.skipIf(connectionString === undefined)('marking a form submission as sp
       { action: `attach:opportunity:${opportunityId}`, status: 'ok', detail: 'linked' },
     ])
 
+    current += 60_000
+
     const updated: string[] = []
 
     harness.services.events.subscribe('opportunities.opportunity.updated', (event) => {
@@ -497,9 +499,12 @@ describe.skipIf(connectionString === undefined)('marking a form submission as sp
     expect(await count(people)).toBe(0)
 
     const after = await client.send('GET', `/v1/opportunities/${opportunityId}`, { cookie: acme.cookie })
+    const kept = readRecord(await after.json())
 
     expect(after.status).toBe(200)
-    expect(readRecord(await after.json()).person_ids).toEqual([])
+    expect(kept.person_ids).toEqual([])
+    // As a PATCH of person_ids would stamp it.
+    expect(kept.updated_at).toBe(new Date(current).toISOString())
 
     await harness.services.events.drain()
 
@@ -545,6 +550,25 @@ describe.skipIf(connectionString === undefined)('marking a form submission as sp
     )
 
     expect(allowed.status).toBe(200)
+  })
+
+  it('refuses to take the person off a kept record whose module is switched off', async () => {
+    const { form, opportunityId } = await attachingForm()
+    const submission = await submitted(form, answersFor(form))
+    const off = await client.send('PATCH', `/v1/workspaces/${acme.workspaceId}/modules/opportunities`, {
+      body: { enabled: false },
+      cookie: acme.cookie,
+    })
+
+    expect(off.status).toBe(200)
+
+    const response = await markSpam(form, submission, { delete_record_ids: [submission.person_id] })
+
+    expect(response.status).toBe(403)
+    expect(readRecord(readRecord(await response.json()).error).code).toBe('entitlement_required')
+    expect(await count(people)).toBe(1)
+    expect(await read(form, readString(submission, 'id'))).toMatchObject({ status: 'accepted' })
+    expect(opportunityId).toEqual(expect.any(String))
   })
 
   describe('when Postgres aborts the transaction', () => {

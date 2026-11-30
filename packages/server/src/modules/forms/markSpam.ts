@@ -16,7 +16,12 @@ import type { Actor } from '../auth/actor.ts'
 import { actorUserId, requireWorkspaceId } from '../auth/actor.ts'
 import { deleteCompanyInTransaction } from '../companies/service.ts'
 import { isPipelineKind } from '../conversions/repoint.ts'
+import * as dealRepository from '../deals/repository.ts'
 import { deleteDealInTransaction } from '../deals/service.ts'
+import * as enquiryRepository from '../enquiries/repository.ts'
+import * as opportunityRepository from '../opportunities/repository.ts'
+import * as partnershipRepository from '../partnerships/repository.ts'
+import * as raiseRepository from '../raises/repository.ts'
 import { deleteEnquiryInTransaction } from '../enquiries/service.ts'
 import { deleteOpportunityInTransaction } from '../opportunities/service.ts'
 import { deletePartnershipInTransaction } from '../partnerships/service.ts'
@@ -302,9 +307,9 @@ export function createFormSpamMarker(dependencies: MarkSpamDependencies): FormSp
 
   /**
    * Takes the person off one pipeline record, recorded as a `PATCH` of that
-   * record's `person_ids` records it: an `unlinked` activity on the record's
-   * timeline, naming the person, and the record's `updated` event with
-   * `personIds` changed.
+   * record's `person_ids` records it: a new `updated_at` on the record, an
+   * `unlinked` activity on its timeline naming the person, and its `updated`
+   * event with `personIds` changed.
    */
   async function unlinkFromPipeline(
     tx: Transaction,
@@ -325,21 +330,28 @@ export function createFormSpamMarker(dependencies: MarkSpamDependencies): FormSp
 
     const record = { type: target.targetType, id: target.targetId }
     const data = { changed: ['personIds'] }
+    const touched = { updatedAt: dependencies.now() }
+    const { targetId } = target
 
     switch (target.targetType) {
       case 'deal':
+        await dealRepository.updateDeal(tx, workspaceId, targetId, touched)
         events.emit('deals.deal.updated', record, data)
         return
       case 'opportunity':
+        await opportunityRepository.updateOpportunity(tx, workspaceId, targetId, touched)
         events.emit('opportunities.opportunity.updated', record, data)
         return
       case 'partnership':
+        await partnershipRepository.updatePartnership(tx, workspaceId, targetId, touched)
         events.emit('partnerships.partnership.updated', record, data)
         return
       case 'enquiry':
+        await enquiryRepository.updateEnquiry(tx, workspaceId, targetId, touched)
         events.emit('enquiries.enquiry.updated', record, data)
         return
       case 'raise':
+        await raiseRepository.updateRaise(tx, workspaceId, targetId, touched)
         events.emit('raises.raise.updated', record, data)
         return
     }
