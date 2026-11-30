@@ -24,18 +24,31 @@ While the major version is `0`, a minor bump may break the API.
   The body can name linked records to delete (`delete_record_ids`), each through its
   own module's delete and each needing its own delete scope, and can block the
   sender (`block_sender`). It all happens in one transaction: a refusal writes
-  nothing. The submission page has a **Mark as spam** button that asks which
-  records to delete. The MCP tool is `form_submissions_mark_spam`.
+  nothing. A record whose module the workspace switched off is refused with
+  `403 entitlement_required`, as its own `DELETE` is. Deleting the person also
+  removes the person links the submission's attach actions made. A notification
+  or auto-reply still queued when the submission is marked is skipped. Releasing
+  a marked submission is not an undo: it runs the form again, creates new pipeline
+  records and sends the emails again, and records kept at the mark stay unlinked.
+  The submission page has a **Mark as spam** button that asks which records to
+  delete. A company starts unticked even when the submission created it, because
+  deleting it removes every position at it. Blocking the sender starts ticked only
+  when the submission created the person. The MCP tool is
+  `form_submissions_mark_spam`.
 - **`created_record_ids` on a form submission.** The linked ids the submission
   created rather than matched. A submission stored before this release has `null`,
-  which means unknown. A held submission has an empty list.
+  which means unknown. A held submission has an empty list. Also `held_at`, when
+  the submission was last held, and `marked_by`, the user who marked it as spam.
+  Held submissions are deleted 30 days after `held_at` (after `submitted_at` for
+  one held before this release), so marking an old submission keeps it for the
+  full 30 days.
 - **A block list for form submits.** `GET` and `POST /v1/form-blocked-senders`,
   `DELETE /v1/form-blocked-senders/:id`, and the MCP tools
   `form_blocked_senders_list`, `form_blocked_senders_create` and
   `form_blocked_senders_delete`. A submit from a blocked address is held as spam
   with the new reason `blocked_sender`, with the usual `201`, whether or not the
   form requires the spam check. The Forms page links to a **Blocked senders** view.
-  Migration `0070` adds the table, the column and the two reasons.
+  Migration `0070` adds the table, the three columns and the two reasons.
 
 ### Fixed
 
