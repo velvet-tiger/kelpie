@@ -1,7 +1,7 @@
 import type { FormSubmission } from '@kelpie/schemas'
 import { describe, expect, it } from 'vitest'
 
-import { markSpamRecordChoices, submittedEmail } from './markSpamChoices.ts'
+import { blockSenderStartsTicked, markSpamRecordChoices, submittedEmail } from './markSpamChoices.ts'
 
 /**
  * What the "Mark as spam" confirmation offers to delete, and which boxes start
@@ -27,6 +27,8 @@ function submission(overrides: Partial<FormSubmission> = {}): FormSubmission {
     partnershipId: null,
     enquiryId: null,
     createdRecordIds: ['person_1', 'deal_1'],
+    heldAt: null,
+    markedBy: null,
     actionLog: [],
     createdAt: stamp,
     ...overrides,
@@ -38,9 +40,22 @@ describe('markSpamRecordChoices', () => {
     const names = new Map([['person_1', 'Alex Rivera']])
 
     expect(markSpamRecordChoices(submission(), names)).toEqual([
-      { target: 'person', id: 'person_1', label: 'Person: Alex Rivera', origin: 'created', ticked: true },
-      { target: 'company', id: 'company_1', label: 'Company', origin: 'matched', ticked: false },
-      { target: 'deal', id: 'deal_1', label: 'Deal', origin: 'created', ticked: true },
+      { target: 'person', id: 'person_1', label: 'Person: Alex Rivera', origin: 'created', widens: false, ticked: true },
+      { target: 'company', id: 'company_1', label: 'Company', origin: 'matched', widens: true, ticked: false },
+      { target: 'deal', id: 'deal_1', label: 'Deal', origin: 'created', widens: false, ticked: true },
+    ])
+  })
+
+  it('leaves a company it created unticked, because its delete takes other people\'s positions', () => {
+    const choices = markSpamRecordChoices(
+      submission({ createdRecordIds: ['person_1', 'company_1', 'deal_1'] }),
+      new Map(),
+    )
+
+    expect(choices.map((choice) => [choice.target, choice.origin, choice.ticked])).toEqual([
+      ['person', 'created', true],
+      ['company', 'created', false],
+      ['deal', 'created', true],
     ])
   })
 
@@ -78,5 +93,14 @@ describe('submittedEmail', () => {
     expect(submittedEmail([{ id: 'ff_name', mapTo: 'person.name' }], submission())).toBeNull()
     expect(submittedEmail(fields, submission({ answers: { ff_email: '  ' } }))).toBeNull()
     expect(submittedEmail([{ id: 'ff_new', mapTo: 'person.email' }], submission())).toBeNull()
+  })
+})
+
+describe('blockSenderStartsTicked', () => {
+  it('ticks only when the submission created the person', () => {
+    expect(blockSenderStartsTicked(submission())).toBe(true)
+    expect(blockSenderStartsTicked(submission({ createdRecordIds: ['deal_1'] }))).toBe(false)
+    expect(blockSenderStartsTicked(submission({ createdRecordIds: null }))).toBe(false)
+    expect(blockSenderStartsTicked(submission({ personId: null }))).toBe(false)
   })
 })

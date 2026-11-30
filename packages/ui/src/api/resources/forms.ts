@@ -292,7 +292,9 @@ export interface MarkSubmissionSpamArguments extends MarkFormSubmissionSpamInput
  *
  * Not optimistic: the request can delete records and can be refused for any
  * one of them. The answer is the held submission, written into its own read,
- * so the page shows the spam notice at once. The CRM lists the deletes can
+ * so the page shows the spam notice at once. A refusal refetches the
+ * submission: a 409 means somebody else marked or released it, and the page
+ * must show what it is now. The CRM lists the deletes can
  * touch go stale, and so does the block list when the sender was blocked.
  */
 export function useMarkFormSubmissionSpam(): MutationResult<
@@ -328,6 +330,9 @@ export function useMarkFormSubmissionSpam(): MutationResult<
       if (blockedSender !== null) {
         void queryClient.invalidateQueries({ queryKey: BLOCKED_SENDERS_KEY })
       }
+    },
+    onError: (_error, { formId }) => {
+      void queryClient.invalidateQueries({ queryKey: ['forms', 'submissions', formId] })
     },
   })
 

@@ -16,7 +16,12 @@ export interface MarkSpamRecordChoice {
   readonly id: string
   readonly label: string
   readonly origin: RecordOrigin
-  /** Ticked at first: only a record this submission created. */
+  /**
+   * Deleting it takes other people's records with it. A company is the case:
+   * every position at it goes, whoever holds it.
+   */
+  readonly widens: boolean
+  /** Ticked at first: a record this submission created, unless deleting it widens. */
   readonly ticked: boolean
 }
 
@@ -65,7 +70,9 @@ function linkedId(submission: FormSubmission, target: FormSubmissionLinkTarget):
  *
  * A record it matched was in the CRM before it arrived, so it starts unticked.
  * So does every record of a submission stored before Kelpie recorded which
- * records it created: nobody knows, and a delete cannot be undone.
+ * records it created: nobody knows, and a delete cannot be undone. A company
+ * starts unticked even when the submission created it, because others may
+ * have joined it since and their positions go with it.
  *
  * @param names A record's display name by id, where one is known.
  */
@@ -84,6 +91,7 @@ export function markSpamRecordChoices(
 
     const origin: RecordOrigin = created === null ? 'unknown' : created.has(id) ? 'created' : 'matched'
     const name = names.get(id)
+    const widens = target === 'company'
 
     return [
       {
@@ -91,7 +99,8 @@ export function markSpamRecordChoices(
         id,
         label: name === undefined ? TARGET_LABELS[target] : `${TARGET_LABELS[target]}: ${name}`,
         origin,
-        ticked: origin === 'created',
+        widens,
+        ticked: origin === 'created' && !widens,
       },
     ]
   })
@@ -113,4 +122,20 @@ export function submittedEmail(
   const answer = field === undefined ? undefined : submission.answers[field.id]?.trim().toLowerCase()
 
   return answer === undefined || answer.length === 0 ? null : answer
+}
+
+/**
+ * Whether "Block this sender" starts ticked: only when the submission created
+ * the person. When it matched one, the address belongs to somebody already in
+ * the CRM, and a stranger may have typed a real contact's address. When nobody
+ * recorded which, the same doubt applies.
+ */
+export function blockSenderStartsTicked(
+  submission: Pick<FormSubmission, 'personId' | 'createdRecordIds'>,
+): boolean {
+  return (
+    submission.personId !== null &&
+    submission.createdRecordIds !== null &&
+    submission.createdRecordIds.includes(submission.personId)
+  )
 }
