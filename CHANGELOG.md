@@ -27,7 +27,10 @@ While the major version is `0`, a minor bump may break the API.
   nothing. A record whose module the workspace switched off is refused with
   `403 entitlement_required`, as its own `DELETE` is. Deleting the person also
   removes the person links the submission's attach actions made, with the write
-  scope of each record the person is taken off, recorded as an unlink there. A notification
+  scope of each record the person is taken off, recorded as an unlink there. A
+  mark that Postgres aborts as a deadlock runs again, twice at most, and then
+  answers `409` "The submission or its records changed while it was being marked
+  as spam. Try again". A notification
   or auto-reply still queued when the submission is marked is skipped. Releasing
   a marked submission is not an undo: it runs the form again, creates new pipeline
   records and sends the emails again, and records kept at the mark stay unlinked.
