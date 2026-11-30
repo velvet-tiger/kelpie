@@ -83,6 +83,7 @@ The Embed tab gives you the hosted page's URL (standalone page with workspace na
 
 - **Pausing** a form closes its submissions; the embedded page still renders and says the form is closed.
 - The **Submissions** tab shows every answer and links to the records each submission created or matched.
+- **Mark as spam** on an accepted submission holds it with your other spam. Kelpie asks which of its linked records to delete. A record the submission created starts ticked; one it matched was in your CRM before, so it starts clear. Kelpie can also block the sender's address, so every later submission from it, on any form, is held as spam. Emails the submission sent cannot be unsent. Manage the addresses under **Forms → Blocked senders**.
 - The public response a submitter's browser sees carries the thank-you message and nothing that identifies your CRM's contents — no record ids, so an outsider cannot probe whether somebody is already in your CRM.
 
 ## Limits

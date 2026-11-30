@@ -18,6 +18,24 @@ While the major version is `0`, a minor bump may break the API.
   no gap. The render gets `close`, which shuts the menu, and `itemClassName`,
   the class core's own rows use. `useUserMenuItems()` reads the slot. With no
   modules the menu looks as it did before.
+- **Mark an accepted form submission as spam.** `@kelpie/server`, `@kelpie/schemas`
+  and `@kelpie/ui`. `POST /v1/forms/:id/submissions/:submissionId/mark-spam` holds
+  the submission again with the new reason `marked_by_member` and clears its links.
+  The body can name linked records to delete (`delete_record_ids`), each through its
+  own module's delete and each needing its own delete scope, and can block the
+  sender (`block_sender`). It all happens in one transaction: a refusal writes
+  nothing. The submission page has a **Mark as spam** button that asks which
+  records to delete. The MCP tool is `form_submissions_mark_spam`.
+- **`created_record_ids` on a form submission.** The linked ids the submission
+  created rather than matched. A submission stored before this release has `null`,
+  which means unknown. A held submission has an empty list.
+- **A block list for form submits.** `GET` and `POST /v1/form-blocked-senders`,
+  `DELETE /v1/form-blocked-senders/:id`, and the MCP tools
+  `form_blocked_senders_list`, `form_blocked_senders_create` and
+  `form_blocked_senders_delete`. A submit from a blocked address is held as spam
+  with the new reason `blocked_sender`, with the usual `201`, whether or not the
+  form requires the spam check. The Forms page links to a **Blocked senders** view.
+  Migration `0070` adds the table, the column and the two reasons.
 
 ### Fixed
 
