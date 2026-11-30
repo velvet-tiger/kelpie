@@ -80,11 +80,14 @@ const MARKED_WIRE = {
 function renderPanel(
   stubs: ClientStubs,
   record: FormSubmission = submission(),
-): { readonly onClose: ReturnType<typeof vi.fn> } {
+): { readonly onClose: ReturnType<typeof vi.fn>; readonly queryClient: QueryClient } {
   const onClose = vi.fn()
   const queryClient = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
+
+  // The submission's own read, as the page holds it.
+  queryClient.setQueryData(['forms', 'submissions', record.formId, record.id], record)
 
   render(
     <ApiProvider baseUrl="http://localhost/v1" client={stubClient(stubs)} queryClient={queryClient}>
@@ -97,7 +100,7 @@ function renderPanel(
     </ApiProvider>,
   )
 
-  return { onClose }
+  return { onClose, queryClient }
 }
 
 describe('MarkSpamPanel', () => {
@@ -132,8 +135,8 @@ describe('MarkSpamPanel', () => {
     expect(screen.getByText(/may belong to a real contact/u)).toBeTruthy()
   })
 
-  it('shows a refusal and stays open', async () => {
-    const { onClose } = renderPanel({
+  it('shows a refusal, stays open, and refetches the submission', async () => {
+    const { onClose, queryClient } = renderPanel({
       post: () => Promise.reject(new ApiError(409, 'conflict', 'This submission is already held as spam')),
     })
 
@@ -141,6 +144,8 @@ describe('MarkSpamPanel', () => {
 
     expect(await screen.findByText('This submission is already held as spam')).toBeTruthy()
     expect(onClose).not.toHaveBeenCalled()
+    // Somebody else changed it: the page must read what it is now.
+    expect(queryClient.getQueryState(['forms', 'submissions', 'form_1', 'sub_1'])?.isInvalidated).toBe(true)
   })
 
   it('disables the buttons while the request runs', async () => {

@@ -96,6 +96,15 @@ function SubmissionDetailView({
   const remove = useDeleteFormSubmissions()
   const navigate = useNavigate()
   const [markingSpam, setMarkingSpam] = useState(false)
+  const [statusSeen, setStatusSeen] = useState(submission.status)
+
+  // A mark or a release changes the status. The open panel's choices were
+  // worked out from the old links, so it closes rather than reopening stale
+  // after a later release on the same page.
+  if (statusSeen !== submission.status) {
+    setStatusSeen(submission.status)
+    setMarkingSpam(false)
+  }
 
   return (
     <div className="animate-fade-in mx-auto max-w-2xl">
