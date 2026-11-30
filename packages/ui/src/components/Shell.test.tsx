@@ -7,6 +7,7 @@ import { ApiProvider } from '../api/ApiProvider.tsx'
 import type { ApiClient } from '../api/client.ts'
 import { UiExtensionProvider } from '../registry/UiExtensionProvider.tsx'
 import { registerUiModules } from '../registry/registry.ts'
+import type { UiModule } from '../registry/registry.ts'
 import { stubClient } from '../testing/stubClient.ts'
 import { Shell } from './Shell.tsx'
 
@@ -121,14 +122,14 @@ function OnboardingEcho(): React.JSX.Element {
   return <p>{params.get('new') === '1' ? 'new workspace form' : 'onboarding rerun'}</p>
 }
 
-function renderShell(initialPath: string, role = 'owner'): void {
+function renderShell(initialPath: string, role = 'owner', modules: readonly UiModule[] = []): void {
   render(
     <ApiProvider
       baseUrl="http://localhost/v1"
       client={shellClient(role)}
       queryClient={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
     >
-      <UiExtensionProvider extensions={registerUiModules([])}>
+      <UiExtensionProvider extensions={registerUiModules(modules)}>
         <MemoryRouter initialEntries={[initialPath]}>
           <Routes>
             <Route element={<Shell />}>
@@ -233,6 +234,70 @@ describe('the account menu', () => {
     })
 
     expect(await screen.findByText('onboarding rerun')).toBeTruthy()
+  })
+})
+
+describe('a module item in the account menu', () => {
+  /** One row that renders, one that has nothing to offer, the way a gated item behaves. */
+  const menuModule: UiModule = {
+    id: 'menu-test',
+    register: (context) => {
+      context.userMenuItem({
+        id: 'operator',
+        render: ({ close, itemClassName }) => (
+          <button type="button" role="menuitem" className={itemClassName} onClick={close}>
+            Operator
+          </button>
+        ),
+      })
+      context.userMenuItem({ id: 'hidden', render: () => null })
+    },
+  }
+
+  async function openMenu(): Promise<void> {
+    await waitFor(() => {
+      expect(screen.getByTitle('Ada Lovelace')).toBeTruthy()
+    })
+
+    await act(async () => {
+      screen.getByTitle('Ada Lovelace').click()
+    })
+  }
+
+  it('sits above Sign out, and an item that renders nothing adds no row', async () => {
+    renderShell('/dashboard', 'owner', [menuModule])
+    await openMenu()
+
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Account settings',
+      'Preferences',
+      'Rerun onboarding wizard',
+      'Operator',
+      'Sign out',
+    ])
+  })
+
+  it('closes the menu when the item calls close', async () => {
+    renderShell('/dashboard', 'owner', [menuModule])
+    await openMenu()
+
+    await act(async () => {
+      screen.getByRole('menuitem', { name: 'Operator' }).click()
+    })
+
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
+  it('leaves the menu as core draws it with no modules', async () => {
+    renderShell('/dashboard')
+    await openMenu()
+
+    expect(screen.getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Account settings',
+      'Preferences',
+      'Rerun onboarding wizard',
+      'Sign out',
+    ])
   })
 })
 

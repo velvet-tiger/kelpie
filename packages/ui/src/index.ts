@@ -225,6 +225,8 @@ export type {
   RecordSidebarCard,
   RecordTab,
   RouteContribution,
+  UserMenuItem,
+  UserMenuItemContext,
 } from './registry/contributions.ts'
 
 export { defineOverridable } from './registry/overridable.ts'
@@ -245,6 +247,7 @@ export {
   useRecordSidebarCards,
   useRecordTabs,
   useUiExtensions,
+  useUserMenuItems,
 } from './registry/context.ts'
 
 export { UiExtensionProvider } from './registry/UiExtensionProvider.tsx'

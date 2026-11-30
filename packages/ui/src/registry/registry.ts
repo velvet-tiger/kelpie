@@ -13,6 +13,7 @@ import type {
   RecordSidebarCard,
   RecordTab,
   RouteContribution,
+  UserMenuItem,
 } from './contributions.ts'
 import { createOverrideStore } from './overridable.ts'
 import type { Overridable, OverrideStore } from './overridable.ts'
@@ -40,6 +41,8 @@ export interface UiModuleContext {
   dashboardCard(card: DashboardCard): void
   /** Another way to sign in, rendered beside the password form on `/login` and `/signup`. */
   authMethod(method: AuthMethod): void
+  /** A row in the user menu, above Sign out. */
+  userMenuItem(item: UserMenuItem): void
   /** The agent the Agent menu's Run button dispatches to. One per assembly. */
   agentRunner(runner: AgentRunner): void
   /** The wizard behind People's Add from notes. One per assembly. */
@@ -62,6 +65,7 @@ export interface UiExtensions {
   adminTabs(page: ExtensibleAdminPage): readonly AdminTab[]
   dashboardCards(): readonly DashboardCard[]
   authMethods(): readonly AuthMethod[]
+  userMenuItems(): readonly UserMenuItem[]
   /** The registered runner, or `undefined` when no module provides one. */
   agentRunner(): AgentRunner | undefined
   /** The registered intake wizard, or `undefined` when no module provides one. */
@@ -93,6 +97,7 @@ interface Accumulator {
   readonly adminTabs: Map<ExtensibleAdminPage, AdminTab[]>
   readonly dashboardCards: DashboardCard[]
   readonly authMethods: AuthMethod[]
+  readonly userMenuItems: UserMenuItem[]
   readonly overrides: OverrideStore
 }
 
@@ -167,6 +172,11 @@ function createModuleContext(
       accumulator.authMethods.push(method)
     },
 
+    userMenuItem(item) {
+      claim(taken, module.id, 'user.menu', item.id)
+      accumulator.userMenuItems.push(item)
+    },
+
     agentRunner(runner) {
       // One button, one agent: a second runner would silently win or lose.
       if (accumulator.agentRunner !== undefined) {
@@ -214,6 +224,7 @@ export function registerUiModules(modules: readonly UiModule[]): UiExtensions {
     adminTabs: new Map(),
     dashboardCards: [],
     authMethods: [],
+    userMenuItems: [],
     overrides: createOverrideStore(),
   }
   const taken = new Set<string>()
@@ -237,6 +248,7 @@ export function registerUiModules(modules: readonly UiModule[]): UiExtensions {
     adminTabs: (page) => inSlotOrder(accumulator.adminTabs.get(page) ?? []),
     dashboardCards: () => inSlotOrder(accumulator.dashboardCards),
     authMethods: () => inSlotOrder(accumulator.authMethods),
+    userMenuItems: () => inSlotOrder(accumulator.userMenuItems),
     agentRunner: () => accumulator.agentRunner,
     personIntake: () => accumulator.personIntake,
     componentFor: (token) => accumulator.overrides.get(token),

@@ -51,6 +51,31 @@ export interface AuthMethod {
   readonly render: (context: AuthMethodContext) => ReactNode
 }
 
+/**
+ * What a user-menu item is rendering against.
+ *
+ * `close` shuts the menu; call it when the item acts. `itemClassName` is the
+ * class core's own menu items use, so a contributed row looks like a core one.
+ */
+export interface UserMenuItemContext {
+  readonly close: () => void
+  readonly itemClassName: string
+}
+
+/**
+ * A row in the user menu, the avatar menu at the top right of the shell.
+ *
+ * A render function rather than a fixed link: some items depend on something
+ * only the contributor can check (a cloud operator link appears only for an
+ * operator), and an item with nothing to offer renders `null` and leaves no
+ * gap. The rendered element should carry `role="menuitem"`.
+ */
+export interface UserMenuItem {
+  readonly id: string
+  readonly order?: number
+  readonly render: (context: UserMenuItemContext) => ReactNode
+}
+
 /** A whole page, mounted under the shell's chrome. */
 export interface RouteContribution {
   readonly path: string

@@ -10,6 +10,15 @@ While the major version is `0`, a minor bump may break the API.
 
 ## [Unreleased]
 
+### Added
+
+- **A user-menu slot.** `@kelpie/ui`. `context.userMenuItem(item)` adds a row
+  to the avatar menu at the top right, above Sign out. An item is a `render`
+  function, so it can render `null` when it has nothing to offer, and it leaves
+  no gap. The render gets `close`, which shuts the menu, and `itemClassName`,
+  the class core's own rows use. `useUserMenuItems()` reads the slot. With no
+  modules the menu looks as it did before.
+
 ### Fixed
 
 - **The Events page no longer refetches in a loop.** `@kelpie/ui`. The Upcoming

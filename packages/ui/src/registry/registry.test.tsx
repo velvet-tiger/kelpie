@@ -91,6 +91,14 @@ const gmailModule: UiModule = {
         </p>
       ),
     })
+    context.userMenuItem({
+      id: 'gmail-inbox',
+      render: ({ itemClassName }) => (
+        <a href="/gmail" role="menuitem" className={itemClassName}>
+          Gmail inbox
+        </a>
+      ),
+    })
     context.override(recordHeader, ({ title }) => <h2>Gmail header: {title}</h2>)
   },
 }
@@ -113,6 +121,7 @@ describe('an assembly with no UI modules', () => {
     expect(NO_UI_MODULES.adminTabs('ai')).toEqual([])
     expect(NO_UI_MODULES.dashboardCards()).toEqual([])
     expect(NO_UI_MODULES.authMethods()).toEqual([])
+    expect(NO_UI_MODULES.userMenuItems()).toEqual([])
     expect(NO_UI_MODULES.navItems('account')).toEqual([])
     expect(NO_UI_MODULES.agentRunner()).toBeUndefined()
   })
@@ -145,6 +154,7 @@ describe('a registered module', () => {
     expect(extensions.recordSidebarCards('person').map((card) => card.id)).toEqual(['gmail-last-seen'])
     expect(extensions.dashboardCards().map((card) => card.id)).toEqual(['gmail-unread'])
     expect(extensions.authMethods().map((method) => method.id)).toEqual(['gmail-sign-in'])
+    expect(extensions.userMenuItems().map((item) => item.id)).toEqual(['gmail-inbox'])
   })
 
   it('renders into the shell', () => {
@@ -217,6 +227,29 @@ describe('a build that would break at runtime', () => {
       id: 'other',
       register: (context) => {
         context.nav('primary', { id: 'gmail', label: 'Also Gmail', to: '/elsewhere' })
+      },
+    }
+
+    expect(() => registerUiModules([gmailModule, clashing])).toThrow(/already taken/u)
+  })
+
+  it('orders user-menu items, and refuses two modules claiming one item id', () => {
+    const second: UiModule = {
+      id: 'other',
+      register: (context) => {
+        context.userMenuItem({ id: 'help', order: 100, render: () => null })
+      },
+    }
+
+    expect(registerUiModules([gmailModule, second]).userMenuItems().map((item) => item.id)).toEqual([
+      'help',
+      'gmail-inbox',
+    ])
+
+    const clashing: UiModule = {
+      id: 'clash',
+      register: (context) => {
+        context.userMenuItem({ id: 'gmail-inbox', render: () => null })
       },
     }
 

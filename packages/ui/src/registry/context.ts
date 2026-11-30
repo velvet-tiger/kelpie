@@ -14,6 +14,7 @@ import type {
   RecordSidebarCard,
   RecordTab,
   RouteContribution,
+  UserMenuItem,
 } from './contributions.ts'
 import type { Overridable } from './overridable.ts'
 import { NO_UI_MODULES } from './registry.ts'
@@ -66,6 +67,11 @@ export function useDashboardCards(): readonly DashboardCard[] {
 /** Extra ways to sign in, for the signed-out pages to render beside their form. */
 export function useAuthMethods(): readonly AuthMethod[] {
   return useUiExtensions().authMethods()
+}
+
+/** Module rows for the user menu, in order. The shell renders them above Sign out. */
+export function useUserMenuItems(): readonly UserMenuItem[] {
+  return useUiExtensions().userMenuItems()
 }
 
 /** The agent the Agent menu's Run button dispatches to, when a module provides one. */

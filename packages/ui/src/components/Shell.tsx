@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
 import { Link, NavLink, Navigate, Outlet, useLocation, useNavigate } from 'react-router'
 
 import { useAccount, useTheme } from '../api/resources/account.ts'
@@ -6,7 +6,7 @@ import { useLogOut, useSession } from '../api/resources/session.ts'
 import { initialsOf } from '../lib/names.ts'
 import type { ThemePreference } from '../lib/theme.ts'
 import { ONBOARDING_RERUN_ENTRY } from '../pages/onboarding/onboardingRerun.ts'
-import { useNavItems } from '../registry/context.ts'
+import { useNavItems, useUserMenuItems } from '../registry/context.ts'
 import type { NavItem } from '../registry/contributions.ts'
 import { useVisibleNavItems } from '../registry/visibleNav.ts'
 import { AiDrawerLauncher, AiDrawerPanel, AiDrawerProvider } from './AiDrawer.tsx'
@@ -102,6 +102,13 @@ export function Shell(): React.JSX.Element {
   )
 }
 
+/**
+ * The class every user-menu row shares. Contributed rows receive it too, so a
+ * module's item cannot drift from core's look.
+ */
+const USER_MENU_ITEM_CLASS =
+  'block w-full px-3 py-1.5 text-left text-[13px] text-ink hover:bg-surface-sunken'
+
 function ShellLayout(): React.JSX.Element {
   // A reload finds a person-intake run this tab started, and shows it in the
   // header with the drawer closed.
@@ -112,7 +119,11 @@ function ShellLayout(): React.JSX.Element {
   const logOut = useLogOut()
   const moduleNav = useNavItems('primary')
   const moduleAdminNav = useNavItems('admin')
+  const moduleUserMenu = useUserMenuItems()
   const [menuOpen, setMenuOpen] = useState(false)
+  const closeMenu = useCallback((): void => {
+    setMenuOpen(false)
+  }, [])
   // Below `md` the sidebar is an off-canvas drawer; from `md` up it is always
   // shown and this flag has no effect.
   const [navOpen, setNavOpen] = useState(false)
@@ -417,10 +428,15 @@ function ShellLayout(): React.JSX.Element {
                     setMenuOpen(false)
                     void navigate(ONBOARDING_RERUN_ENTRY)
                   }}
-                  className="block w-full border-b border-border px-3 py-1.5 text-left text-[13px] text-ink hover:bg-surface-sunken"
+                  className={USER_MENU_ITEM_CLASS}
                 >
                   Rerun onboarding wizard
                 </button>
+                {moduleUserMenu.map((item) => (
+                  <Fragment key={item.id}>
+                    {item.render({ close: closeMenu, itemClassName: USER_MENU_ITEM_CLASS })}
+                  </Fragment>
+                ))}
                 <button
                   type="button"
                   role="menuitem"
@@ -434,7 +450,7 @@ function ShellLayout(): React.JSX.Element {
                         void navigate('/login', { replace: true })
                       })
                   }}
-                  className="block w-full px-3 py-1.5 text-left text-[13px] text-ink hover:bg-surface-sunken"
+                  className={`${USER_MENU_ITEM_CLASS} border-t border-border`}
                 >
                   Sign out
                 </button>
