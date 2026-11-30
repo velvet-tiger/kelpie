@@ -5,12 +5,16 @@ import { Link, useNavigate, useParams } from 'react-router'
 
 import { useTimezone } from '../../api/resources/account.ts'
 import { useCompanies } from '../../api/resources/companies.ts'
+import { useDeal } from '../../api/resources/deals.ts'
+import { useEnquiry } from '../../api/resources/enquiries.ts'
 import {
   useDeleteFormSubmissions,
   useForm,
   useFormSubmission,
   useReleaseFormSubmission,
 } from '../../api/resources/forms.ts'
+import { useOpportunity } from '../../api/resources/opportunities.ts'
+import { usePartnership } from '../../api/resources/partnerships.ts'
 import { usePeople } from '../../api/resources/people.ts'
 import { DeleteRecord } from '../../components/DeleteRecord.tsx'
 import { ErrorPanel, LoadingPanel, NotFoundPanel } from '../../components/QueryState.tsx'
@@ -36,10 +40,25 @@ export function SubmissionDetail(): React.JSX.Element {
   const people = usePeople({ limit: MAX_PAGE })
   const companies = useCompanies({ limit: MAX_PAGE })
   const timezone = useTimezone()
+  // The pipeline records the submission links, by their own reads, so the
+  // mark-as-spam confirmation can name them. A link that is null asks nothing.
+  const deal = useDeal(submission.record?.dealId ?? undefined)
+  const opportunity = useOpportunity(submission.record?.opportunityId ?? undefined)
+  const partnership = usePartnership(submission.record?.partnershipId ?? undefined)
+  const enquiry = useEnquiry(submission.record?.enquiryId ?? undefined)
 
   const nameById = useMemo(
-    () => new Map([...people.records, ...companies.records].map((record) => [record.id, record.name])),
-    [people.records, companies.records],
+    () =>
+      new Map(
+        [
+          ...people.records,
+          ...companies.records,
+          ...[deal.record, opportunity.record, partnership.record, enquiry.record].filter(
+            (record) => record !== undefined,
+          ),
+        ].map((record) => [record.id, record.name]),
+      ),
+    [people.records, companies.records, deal.record, opportunity.record, partnership.record, enquiry.record],
   )
 
   if (form.isNotFound || submission.isNotFound) {
