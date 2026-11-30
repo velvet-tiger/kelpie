@@ -6,7 +6,7 @@ import { AppError } from '../../lib/errors.ts'
 import type { IdFactory } from '../../lib/ids.ts'
 import { readListWindow, toPage } from '../../lib/pagination.ts'
 import type { ListQueryParameters, Page } from '../../lib/pagination.ts'
-import type { TransactionScope } from '../../runtime/transaction.ts'
+import type { BufferedEvents, Transaction, TransactionScope } from '../../runtime/transaction.ts'
 import type { ActivityRecorder } from '../activities/recorder.ts'
 import {
   describeCreation,
@@ -482,19 +482,41 @@ export function createEnquiriesService(dependencies: EnquiriesDependencies): Enq
       const workspaceId = requireWorkspaceId(actor)
 
       await dependencies.transaction(async ({ tx, events }) => {
-        await require(workspaceId, id)
-
-        await clearConversionPointersToTarget(tx, workspaceId, 'enquiry', id)
-
-        // Notes, activities, decisions, plan items, person_links, list
-        // memberships and form_attach_targets rows are removed here in the
-        // same transaction. `form_submissions.enquiry_id` is a set-null FK, so
-        // the DB clears it on its own.
-        await deleteRecordsAttachedTo(tx, workspaceId, 'enquiry', id)
-        await repository.deleteEnquiry(tx, workspaceId, id)
-
-        events.emit('enquiries.enquiry.deleted', { type: 'enquiry', id }, {})
+        await deleteEnquiryInTransaction(tx, events, workspaceId, id)
       }, { workspaceId, actor: toEventActor(actor) })
     },
   }
+}
+
+/**
+ * The enquiry delete, on the caller's transaction.
+ *
+ * `remove` runs it in a transaction of its own. Another module that must
+ * delete an enquiry as part of a larger write, such as marking a form
+ * submission as spam, runs it on its transaction, so the cleanup and the
+ * `enquiries.enquiry.deleted` event are the same as for a delete over the API.
+ * The caller checks the scope.
+ *
+ * @throws AppError 404 when the enquiry is not in the workspace.
+ */
+export async function deleteEnquiryInTransaction(
+  tx: Transaction,
+  events: BufferedEvents,
+  workspaceId: string,
+  id: string,
+): Promise<void> {
+  if ((await repository.findEnquiry(tx, workspaceId, id)) === undefined) {
+    throw AppError.notFound('Enquiry not found')
+  }
+
+  await clearConversionPointersToTarget(tx, workspaceId, 'enquiry', id)
+
+  // Notes, activities, decisions, plan items, person_links, list
+  // memberships and form_attach_targets rows are removed here in the
+  // same transaction. `form_submissions.enquiry_id` is a set-null FK, so
+  // the DB clears it on its own.
+  await deleteRecordsAttachedTo(tx, workspaceId, 'enquiry', id)
+  await repository.deleteEnquiry(tx, workspaceId, id)
+
+  events.emit('enquiries.enquiry.deleted', { type: 'enquiry', id }, {})
 }

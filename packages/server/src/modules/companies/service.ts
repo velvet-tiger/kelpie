@@ -11,7 +11,7 @@ import { mapPage, readListWindow, toPage } from '../../lib/pagination.ts'
 import type { ListQueryParameters, Page } from '../../lib/pagination.ts'
 import { limitFor } from '../../runtime/entitlements.ts'
 import type { EntitlementRegistry } from '../../runtime/entitlements.ts'
-import type { TransactionScope } from '../../runtime/transaction.ts'
+import type { BufferedEvents, Transaction, TransactionScope } from '../../runtime/transaction.ts'
 import type { ActivityRecorder } from '../activities/recorder.ts'
 import { describeCreation, describeUpdate } from '../activities/wording.ts'
 import type { FieldLabels } from '../activities/wording.ts'
@@ -315,25 +315,53 @@ export function createCompaniesService(dependencies: CompaniesDependencies): Com
       const workspaceId = requireWorkspaceId(actor)
 
       await dependencies.transaction(async ({ tx, events }) => {
-        await require(workspaceId, id)
-
-        // Positions die with the company through their foreign key. Notes,
-        // activities and decisions have none, so they are removed here, in the
-        // same transaction as the delete that may still be refused.
-        await deleteRecordsAttachedTo(tx, workspaceId, 'company', id)
-
-        try {
-          await repository.deleteCompany(tx, workspaceId, id)
-        } catch (error: unknown) {
-          if (isReferenceViolation(error)) {
-            throw referencedElsewhere(error, 'company')
-          }
-
-          throw error
-        }
-
-        events.emit('companies.company.deleted', { type: 'company', id }, {})
+        await deleteCompanyInTransaction(tx, events, workspaceId, id)
       }, { workspaceId, actor: toEventActor(actor) })
     },
   }
+}
+
+/**
+ * The company delete, on the caller's transaction.
+ *
+ * `remove` runs it in a transaction of its own. Another module that must
+ * delete a company as part of a larger write, such as marking a form
+ * submission as spam, runs it on its transaction, so the cleanup, the refusal
+ * and the `companies.company.deleted` event are the same as for a delete over
+ * the API. The caller checks the scope.
+ *
+ * A refused delete aborts the caller's transaction. The caller must not go on
+ * using it.
+ *
+ * @throws AppError 404 when the company is not in the workspace, 409 when an
+ *   independent record such as a deal still refers to it.
+ */
+export async function deleteCompanyInTransaction(
+  tx: Transaction,
+  events: BufferedEvents,
+  workspaceId: string,
+  id: string,
+): Promise<void> {
+  // A company in another workspace is indistinguishable from one that never
+  // existed.
+  if ((await repository.findCompany(tx, workspaceId, id)) === undefined) {
+    throw AppError.notFound('Company not found')
+  }
+
+  // Positions die with the company through their foreign key. Notes,
+  // activities and decisions have none, so they are removed here, in the
+  // same transaction as the delete that may still be refused.
+  await deleteRecordsAttachedTo(tx, workspaceId, 'company', id)
+
+  try {
+    await repository.deleteCompany(tx, workspaceId, id)
+  } catch (error: unknown) {
+    if (isReferenceViolation(error)) {
+      throw referencedElsewhere(error, 'company')
+    }
+
+    throw error
+  }
+
+  events.emit('companies.company.deleted', { type: 'company', id }, {})
 }

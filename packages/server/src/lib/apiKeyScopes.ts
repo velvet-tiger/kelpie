@@ -127,6 +127,13 @@ const ROUTE_SCOPE_RULES: readonly RouteScopeRule[] = [
   { methods: ['POST'], pattern: /^\/v1\/forms\/[^/]+\/submissions\/delete$/u, scope: 'forms:delete' },
   { methods: ['POST'], pattern: /^\/v1\/forms\/[^/]+\/regenerate-slug$/u, scope: 'forms:write' },
   { methods: ['POST'], pattern: /^\/v1\/forms\/[^/]+\/submissions\/[^/]+\/release$/u, scope: 'forms:write' },
+  // The route needs forms write. Each record the body asks to delete also
+  // needs its own delete scope, which the service checks before it writes.
+  { methods: ['POST'], pattern: /^\/v1\/forms\/[^/]+\/submissions\/[^/]+\/mark-spam$/u, scope: 'forms:write' },
+  // The block list is form configuration, so it has no delete scope.
+  { methods: ['GET'], pattern: /^\/v1\/form-blocked-senders$/u, scope: 'forms:read' },
+  { methods: ['POST'], pattern: /^\/v1\/form-blocked-senders$/u, scope: 'forms:write' },
+  { methods: ['DELETE'], pattern: /^\/v1\/form-blocked-senders\/[^/]+$/u, scope: 'forms:write' },
   { methods: ['GET'], pattern: /^\/v1\/activities$/u, scope: 'activities:read' },
   { methods: ['GET'], pattern: /^\/v1\/search$/u, scope: 'search:read' },
   { methods: ['GET'], pattern: /^\/v1\/dashboard$/u, scope: 'dashboard:read' },

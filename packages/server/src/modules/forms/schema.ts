@@ -41,6 +41,7 @@ import {
   updatedAt,
 } from '../../lib/columns.ts'
 import type { SearchVectorPart } from '../../lib/columns.ts'
+import { users } from '../auth/schema.ts'
 import { companies } from '../companies/schema.ts'
 import { deals } from '../deals/schema.ts'
 import { enquiries } from '../enquiries/schema.ts'
@@ -390,10 +391,17 @@ export const formFields = pgTable(
  * Submissions UI and API readers see what ran, what was skipped, and what
  * rolled back.
  *
- * A `spam` row is a submit the spam check caught: answers only, every link
- * null, an empty log. Releasing it runs the submit rules on those answers and
+ * A `spam` row is held: the spam check caught the submit, its sender is
+ * blocked, or a member marked an accepted submission as spam. It has its
+ * answers and every link null. Its log is empty, except on a row a member
+ * marked, which keeps the log of what ran and what was sent until a release
+ * replaces it. Releasing a held row runs the submit rules on its answers and
  * fills the row in. `spam_reason` stays after a release, as the record of why
  * the row was once held.
+ *
+ * `created_record_ids` names the linked records this submission created, as
+ * opposed to matched. Null on a row from before the column existed, which
+ * means unknown. Empty on a held row.
  */
 export const formSubmissions = pgTable(
   'form_submissions',
@@ -420,6 +428,7 @@ export const formSubmissions = pgTable(
       onDelete: 'set null',
     }),
     enquiryId: text('enquiry_id').references(() => enquiries.id, { onDelete: 'set null' }),
+    createdRecordIds: text('created_record_ids').array(),
     actionLog: jsonb('action_log')
       .$type<readonly FormSubmissionActionEntry[]>()
       .notNull()
@@ -438,6 +447,33 @@ export const formSubmissions = pgTable(
       sql`${table.status} <> 'spam' or ${table.spamReason} is not null`,
     ),
   ],
+)
+
+/**
+ * Addresses a member blocked from every form of the workspace.
+ *
+ * A public submit whose normalised address is here is held as spam with the
+ * reason `blocked_sender`. `email` is stored normalised, the way person
+ * matching normalises it, so the unique index is the duplicate check.
+ *
+ * `created_by` and `source_submission_id` are `set null`: an account deletion
+ * or a submission delete must not take the block with it.
+ */
+export const formBlockedSenders = pgTable(
+  'form_blocked_senders',
+  {
+    id: primaryId(),
+    workspaceId: text('workspace_id')
+      .notNull()
+      .references(() => workspaces.id, { onDelete: 'cascade' }),
+    email: text('email').notNull(),
+    createdAt: createdAt(),
+    createdBy: text('created_by').references(() => users.id, { onDelete: 'set null' }),
+    sourceSubmissionId: text('source_submission_id').references(() => formSubmissions.id, {
+      onDelete: 'set null',
+    }),
+  },
+  (table) => [uniqueIndex('form_blocked_senders_workspace_email_idx').on(table.workspaceId, table.email)],
 )
 
 /**

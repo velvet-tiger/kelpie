@@ -615,13 +615,18 @@ export const FORM_SUBMISSION_STATUSES = ['accepted', 'spam'] as const
 export type FormSubmissionStatus = (typeof FORM_SUBMISSION_STATUSES)[number]
 
 /**
- * Why the spam check caught a submission.
+ * Why a submission is held as spam.
  *
  * `honeypot`: the hidden field had a value. `token_missing`, `token_invalid`,
  * `token_expired`: the submit did not carry a token this deployment issued for
  * this form in the last day. `too_fast`: the submit arrived sooner after the
  * token than a person can fill a form in. `captcha_missing`, `captcha_failed`:
  * the deployment has a CAPTCHA provider and the answer was absent or refused.
+ *
+ * Two reasons come from a member rather than the spam check.
+ * `marked_by_member`: a member marked an accepted submission as spam.
+ * `blocked_sender`: the submit's email address is on the workspace's block
+ * list. That one applies whether or not the form requires the spam check.
  */
 export const FORM_SPAM_REASONS = [
   'honeypot',
@@ -631,6 +636,8 @@ export const FORM_SPAM_REASONS = [
   'too_fast',
   'captcha_missing',
   'captcha_failed',
+  'marked_by_member',
+  'blocked_sender',
 ] as const
 
 export type FormSpamReason = (typeof FORM_SPAM_REASONS)[number]
@@ -643,6 +650,8 @@ export const FORM_SPAM_REASON_LABELS: Readonly<Record<FormSpamReason, string>> =
   too_fast: 'The submit arrived too quickly for a person to fill in the form',
   captcha_missing: 'The submit carried no CAPTCHA answer',
   captcha_failed: 'The CAPTCHA provider refused the answer',
+  marked_by_member: 'A member marked it as spam',
+  blocked_sender: 'The email address is on your list of blocked senders',
 }
 
 /**

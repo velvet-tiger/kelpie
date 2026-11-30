@@ -10,6 +10,8 @@ import { mountPublicFormRoutes } from './publicRoutes.ts'
 import { mountFormsRoutes } from './routes.ts'
 import * as repository from './repository.ts'
 import * as schema from './schema.ts'
+import { createBlockedSendersService } from './blockedSenders.ts'
+import { createFormSpamMarker } from './markSpam.ts'
 import { createFormsService } from './service.ts'
 import { createSpamCheck, createSpamTokens } from './spam.ts'
 import { createFormSubmitService } from './submission.ts'
@@ -97,15 +99,21 @@ export function createFormsModule(migrationsDirectory: string): KelpieModule {
         context.now,
       )
 
+      const blockedSenders = createBlockedSendersService({
+        db: context.db,
+        createId: context.createId,
+      })
+      const recordActivity = createActivityRecorder({
+        createId: context.createId,
+        now: context.now,
+      })
+
       const submissions = createFormSubmitService({
         db: context.db,
         transaction: context.transaction,
         createId: context.createId,
         now: context.now,
-        recordActivity: createActivityRecorder({
-          createId: context.createId,
-          now: context.now,
-        }),
+        recordActivity,
         entitlements: context.entitlements,
         sendEmailsJob,
         spamCheck: createSpamCheck({
@@ -115,13 +123,27 @@ export function createFormsModule(migrationsDirectory: string): KelpieModule {
           minimumSeconds: config.FORMS_SPAM_MIN_SECONDS,
           log: context.log,
         }),
+        blockedSenders,
         log: context.log,
+      })
+
+      const spamMarker = createFormSpamMarker({
+        transaction: context.transaction,
+        createId: context.createId,
+        recordActivity,
       })
 
       context.schema(schema, migrationsDirectory)
 
       context.routes((router) => {
-        mountFormsRoutes(router, { db: context.db, now: context.now, service, submissions })
+        mountFormsRoutes(router, {
+          db: context.db,
+          now: context.now,
+          service,
+          submissions,
+          spamMarker,
+          blockedSenders,
+        })
       })
 
       context.publicRoutes((router) => {
@@ -134,7 +156,7 @@ export function createFormsModule(migrationsDirectory: string): KelpieModule {
         })
       })
 
-      registerFormsTools(context.mcp, service, submissions)
+      registerFormsTools(context.mcp, { service, submissions, spamMarker, blockedSenders })
 
       // A deleted list leaves the "Add to list" fields that offered it. The
       // form-level `form_lists` rows go by foreign-key cascade; field lists

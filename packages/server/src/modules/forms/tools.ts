@@ -2,12 +2,26 @@ import { FORM_SUBMISSION_STATUSES } from '@kelpie/schemas'
 import { z } from 'zod'
 
 import type { McpToolRegistry } from '../../runtime/module.ts'
-import { idArg, listWindowShape, pageResult, registerCrudTools, termArg, toListQuery } from '../crudTools.ts'
 import {
+  deleteResult,
+  idArg,
+  listWindowShape,
+  pageResult,
+  registerCrudTools,
+  termArg,
+  toListQuery,
+} from '../crudTools.ts'
+import type { BlockedSendersService } from './blockedSenders.ts'
+import type { FormSpamMarker } from './markSpam.ts'
+import {
+  blockedSenderBody,
+  blockedSenderResponse,
   createBody,
   deleteSubmissionsBody,
   formResponse,
   formSubmissionResponse,
+  markSpamBody,
+  markSpamResponse,
   toCreateInput,
   toUpdateInput,
   updateBody,
@@ -17,7 +31,8 @@ import type { FormsService } from './service.ts'
 import type { FormSubmitService } from './submission.ts'
 
 /**
- * `forms_*` and `form_submissions_*`, mirroring form management.
+ * `forms_*`, `form_submissions_*` and `form_blocked_senders_*`, mirroring form
+ * management.
  *
  * No submit tool and no embed tool. Public submit is HTTP-only for browser
  * embeds, and an agent that wants to record an inbound contact creates the Person
@@ -40,10 +55,17 @@ const submissionListArgs = z.strictObject({
     .describe('accepted: what arrived. spam: what the spam check held. Default accepted.'),
 })
 
+/** The services the forms tools call, the same ones the routes call. */
+export interface FormsToolServices {
+  readonly service: FormsService
+  readonly submissions: FormSubmitService
+  readonly spamMarker: FormSpamMarker
+  readonly blockedSenders: BlockedSendersService
+}
+
 export function registerFormsTools(
   mcp: McpToolRegistry,
-  service: FormsService,
-  submissions: FormSubmitService,
+  { service, submissions, spamMarker, blockedSenders }: FormsToolServices,
 ): void {
   registerCrudTools(mcp, {
     resource: 'forms',
@@ -102,6 +124,69 @@ export function registerFormsTools(
     }),
     invoke: async (args, actor) =>
       formSubmissionResponse(await submissions.release(actor, args.form_id, args.submission_id)),
+  })
+
+  mcp.tool({
+    name: 'form_submissions_mark_spam',
+    description:
+      'Mark an accepted submission as spam. It is held again, as if the spam check had ' +
+      'caught it, and its links to records are cleared. The records stay unless you name ' +
+      'them in delete_record_ids, which takes only ids the submission links; each one ' +
+      "needs that record type's delete scope, such as people:delete. Read " +
+      'created_record_ids on the submission first: a record the submission matched ' +
+      'rather than created was in the CRM before it. block_sender adds the submission\'s ' +
+      'email address to the block list, so later submits from it are held. Emails the ' +
+      'submission sent cannot be unsent. ' +
+      'Mirrors POST /v1/forms/{id}/submissions/{submission_id}/mark-spam.',
+    scope: 'forms:write',
+    inputSchema: markSpamBody.extend({
+      form_id: idArg.describe('The form the submission belongs to.'),
+      submission_id: idArg.describe('The accepted submission to mark as spam.'),
+    }),
+    invoke: async (args, actor) =>
+      markSpamResponse(
+        await spamMarker.markSpam(actor, args.form_id, args.submission_id, {
+          deleteRecordIds: args.delete_record_ids,
+          blockSender: args.block_sender,
+        }),
+      ),
+  })
+
+  mcp.tool({
+    name: 'form_blocked_senders_list',
+    description:
+      "List the workspace's blocked senders, newest first. Cursor paged. A submit from " +
+      'a blocked address is held as spam on every form. Mirrors GET /v1/form-blocked-senders.',
+    scope: 'forms:read',
+    inputSchema: z.strictObject({ ...listWindowShape }),
+    invoke: async (args, actor) =>
+      pageResult(await blockedSenders.list(actor, toListQuery(args)), blockedSenderResponse),
+  })
+
+  mcp.tool({
+    name: 'form_blocked_senders_create',
+    description:
+      'Block an email address from every form of the workspace. Later submits from it ' +
+      'are held as spam. An address that is already blocked gives the existing entry. ' +
+      'Mirrors POST /v1/form-blocked-senders.',
+    scope: 'forms:write',
+    inputSchema: blockedSenderBody,
+    invoke: async (args, actor) =>
+      blockedSenderResponse((await blockedSenders.create(actor, args.email)).blockedSender),
+  })
+
+  mcp.tool({
+    name: 'form_blocked_senders_delete',
+    description:
+      'Unblock an email address. Submissions already held stay held. ' +
+      'Mirrors DELETE /v1/form-blocked-senders/{id}.',
+    scope: 'forms:write',
+    inputSchema: z.strictObject({ id: idArg.describe('The blocked sender entry to remove.') }),
+    invoke: async (args, actor) => {
+      await blockedSenders.remove(actor, args.id)
+
+      return deleteResult(args.id)
+    },
   })
 
   mcp.tool({

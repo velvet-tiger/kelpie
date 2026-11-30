@@ -38,7 +38,10 @@ import { apiKeys } from './schema.ts'
 const connectionString = testDatabaseUrl(process.env)
 
 /** Routes that remove records with no `DELETE` method and no `/delete` in the path. */
-const OTHER_REMOVING_ROUTES: readonly string[] = ['POST /v1/workspaces/:id/handbook/seed']
+const OTHER_REMOVING_ROUTES: readonly string[] = [
+  'POST /v1/workspaces/:id/handbook/seed',
+  'POST /v1/forms/:id/submissions/:submissionId/mark-spam',
+]
 
 /** Every `DELETE` route under `/v1`, the bulk delete that is a `POST`, and `OTHER_REMOVING_ROUTES`. */
 const DELETE_ROUTE_SCOPES: Readonly<Record<string, string | null>> = {
@@ -66,6 +69,7 @@ const DELETE_ROUTE_SCOPES: Readonly<Record<string, string | null>> = {
   // Ends a membership. The record and the list both stay.
   'DELETE /v1/lists/:id/members/:memberId': 'lists:write',
   // Object config and workspace admin: no delete scope, so the write scope.
+  'DELETE /v1/form-blocked-senders/:id': 'forms:write',
   'DELETE /v1/custom_fields/:id': 'custom_fields:write',
   'DELETE /v1/pipeline_stages/:id': 'pipeline_stages:write',
   'DELETE /v1/consent_purposes/:id': 'consent_purposes:write',
@@ -80,6 +84,9 @@ const DELETE_ROUTE_SCOPES: Readonly<Record<string, string | null>> = {
   // The route rule. With `replace: true` it deletes every page first, and the
   // service then asks for `handbook:delete` as well; a test below covers that.
   'POST /v1/workspaces/:id/handbook/seed': 'handbook:write',
+  // The route rule. The service then asks for the delete scope of each record
+  // the body names; a forms test covers that.
+  'POST /v1/forms/:id/submissions/:submissionId/mark-spam': 'forms:write',
   // Session only: the service refuses every bearer credential.
   'POST /v1/account/delete': null,
   'DELETE /v1/auth/sessions/:id': null,
@@ -108,6 +115,7 @@ const REMOVING_TOOL_SCOPES: Readonly<Record<string, string>> = {
   handbook_pages_delete: 'handbook:delete',
   forms_delete: 'forms:delete',
   form_submissions_delete: 'forms:delete',
+  form_blocked_senders_delete: 'forms:write',
   list_members_remove: 'lists:write',
   custom_fields_delete: 'custom_fields:write',
   pipeline_stages_delete: 'pipeline_stages:write',

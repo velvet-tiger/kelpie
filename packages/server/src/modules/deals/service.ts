@@ -6,7 +6,7 @@ import { AppError } from '../../lib/errors.ts'
 import type { IdFactory } from '../../lib/ids.ts'
 import { readListWindow, toPage } from '../../lib/pagination.ts'
 import type { ListQueryParameters, Page } from '../../lib/pagination.ts'
-import type { TransactionScope } from '../../runtime/transaction.ts'
+import type { BufferedEvents, Transaction, TransactionScope } from '../../runtime/transaction.ts'
 import type { ActivityRecorder } from '../activities/recorder.ts'
 import {
   describeCreation,
@@ -490,18 +490,40 @@ export function createDealsService(dependencies: DealsDependencies): DealsServic
       const workspaceId = requireWorkspaceId(actor)
 
       await dependencies.transaction(async ({ tx, events }) => {
-        await require(workspaceId, id)
-
-        await clearConversionPointersToTarget(tx, workspaceId, 'deal', id)
-
-        // Form submissions unlink themselves through `set null`; notes,
-        // activities, decisions, plan items, and person_links have no key back
-        // to the deal, so they are removed here, in the same transaction.
-        await deleteRecordsAttachedTo(tx, workspaceId, 'deal', id)
-        await repository.deleteDeal(tx, workspaceId, id)
-
-        events.emit('deals.deal.deleted', { type: 'deal', id }, {})
+        await deleteDealInTransaction(tx, events, workspaceId, id)
       }, { workspaceId, actor: toEventActor(actor) })
     },
   }
+}
+
+/**
+ * The deal delete, on the caller's transaction.
+ *
+ * `remove` runs it in a transaction of its own. Another module that must
+ * delete a deal as part of a larger write, such as marking a form
+ * submission as spam, runs it on its transaction, so the cleanup and the
+ * `deals.deal.deleted` event are the same as for a delete over the API.
+ * The caller checks the scope.
+ *
+ * @throws AppError 404 when the deal is not in the workspace.
+ */
+export async function deleteDealInTransaction(
+  tx: Transaction,
+  events: BufferedEvents,
+  workspaceId: string,
+  id: string,
+): Promise<void> {
+  if ((await repository.findDeal(tx, workspaceId, id)) === undefined) {
+    throw AppError.notFound('Deal not found')
+  }
+
+  await clearConversionPointersToTarget(tx, workspaceId, 'deal', id)
+
+  // Form submissions unlink themselves through `set null`; notes,
+  // activities, decisions, plan items, and person_links have no key back
+  // to the deal, so they are removed here, in the same transaction.
+  await deleteRecordsAttachedTo(tx, workspaceId, 'deal', id)
+  await repository.deleteDeal(tx, workspaceId, id)
+
+  events.emit('deals.deal.deleted', { type: 'deal', id }, {})
 }

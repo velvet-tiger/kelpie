@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 import { FORM_ACTION_STATUSES, FORM_SPAM_REASONS, FORM_SUBMISSION_STATUSES } from './values.ts'
 import type { FormActionStatus, FormSpamReason, FormSubmissionStatus } from './values.ts'
-import { idSchema, timestampSchema } from './wire.ts'
+import { definedFields, idSchema, timestampSchema } from './wire.ts'
 
 /**
  * The record types a submission can name through its FK columns. Used by
@@ -34,8 +34,8 @@ export const FORM_SUBMISSION_DELETE_MAX_IDS = 200
  * Read-only over the API: a submission is evidence of what arrived, so there is
  * no create body here (the public endpoint takes an answer map, not a
  * submission) and no update. The writes are the release of a `spam`
- * submission, which is an action and takes no body, and the delete of one
- * submission or of several.
+ * submission, which is an action and takes no body, marking an `accepted`
+ * submission as spam, and the delete of one submission or of several.
  */
 
 /**
@@ -56,13 +56,16 @@ export interface FormSubmission {
   readonly formId: string
   readonly submittedAt: Date
   /**
-   * `spam` when the spam check caught the submit. A `spam` submission has its
-   * answers, no linked records and an empty `actionLog`.
+   * `spam` when the submission is held: the spam check caught the submit, the
+   * sender is blocked, or a member marked it. A `spam` submission has its
+   * answers and no linked records. Its `actionLog` is empty, except on one a
+   * member marked: that keeps the log of what ran before, until a release
+   * replaces it.
    */
   readonly status: FormSubmissionStatus
   /**
-   * Why the spam check caught it. Null when it was never caught. Kept after a
-   * release, so an `accepted` submission with a reason is one a person released.
+   * Why it is held. Null when it never was. Kept after a release, so an
+   * `accepted` submission with a reason is one a person released.
    */
   readonly spamReason: FormSpamReason | null
   /** Field id to the answer given: a select option's `key`, or free text. */
@@ -79,6 +82,12 @@ export interface FormSubmission {
   readonly opportunityId: string | null
   readonly partnershipId: string | null
   readonly enquiryId: string | null
+  /**
+   * The linked ids above that this submission created, as opposed to matched
+   * an existing record. Null on a submission stored before Kelpie recorded
+   * this, which means unknown. Empty on a held submission.
+   */
+  readonly createdRecordIds: readonly string[] | null
   /**
    * Per-action outcome from the post-submit runner, in the order attempted.
    * Only actions the form was configured to run appear; a form with no
@@ -117,6 +126,7 @@ export const formSubmissionSchema: z.ZodType<FormSubmission, unknown> = z
     opportunity_id: idSchema.nullable(),
     partnership_id: idSchema.nullable(),
     enquiry_id: idSchema.nullable(),
+    created_record_ids: z.array(idSchema).nullable(),
     action_log: z.array(actionEntrySchema),
     created_at: timestampSchema,
   })
@@ -135,6 +145,7 @@ export const formSubmissionSchema: z.ZodType<FormSubmission, unknown> = z
       opportunityId: wire.opportunity_id,
       partnershipId: wire.partnership_id,
       enquiryId: wire.enquiry_id,
+      createdRecordIds: wire.created_record_ids,
       actionLog: wire.action_log,
       createdAt: wire.created_at,
     }),
@@ -184,3 +195,91 @@ export interface FormSubmissionsDeleted {
 export const formSubmissionsDeletedSchema: z.ZodType<FormSubmissionsDeleted, unknown> = z
   .object({ deleted_ids: z.array(idSchema) })
   .transform((wire): FormSubmissionsDeleted => ({ deletedIds: wire.deleted_ids }))
+
+/**
+ * A workspace's block list for public form submits. A submit whose email
+ * address is on it is held as spam with the reason `blocked_sender`, on every
+ * form of the workspace.
+ */
+export interface FormBlockedSender {
+  readonly id: string
+  /** Trimmed and lowercased, as a submit's address is before it is matched. */
+  readonly email: string
+  /** The user who blocked it. Null for a workspace API key, or a user whose account was deleted. */
+  readonly createdBy: string | null
+  /** The submission it was blocked from. Null when it was added by hand, or that submission was deleted. */
+  readonly sourceSubmissionId: string | null
+  readonly createdAt: Date
+}
+
+export const formBlockedSenderSchema: z.ZodType<FormBlockedSender, unknown> = z
+  .object({
+    id: idSchema,
+    email: z.string(),
+    created_by: idSchema.nullable(),
+    source_submission_id: idSchema.nullable(),
+    created_at: timestampSchema,
+  })
+  .transform(
+    (wire): FormBlockedSender => ({
+      id: wire.id,
+      email: wire.email,
+      createdBy: wire.created_by,
+      sourceSubmissionId: wire.source_submission_id,
+      createdAt: wire.created_at,
+    }),
+  )
+
+/** `POST /v1/form-blocked-senders`. */
+export interface FormBlockedSenderInput {
+  readonly email: string
+}
+
+export function formBlockedSenderBody(input: FormBlockedSenderInput): Record<string, unknown> {
+  return { email: input.email }
+}
+
+/**
+ * `POST /v1/forms/:id/submissions/:submissionId/mark-spam`.
+ *
+ * `deleteRecordIds` names linked records of the submission to delete. An id
+ * that is not one of its linked ids is refused. `blockSender` adds the
+ * submission's email answer to the block list.
+ */
+export interface MarkFormSubmissionSpamInput {
+  readonly deleteRecordIds?: readonly string[] | undefined
+  readonly blockSender?: boolean | undefined
+}
+
+export function markFormSubmissionSpamBody(
+  input: MarkFormSubmissionSpamInput,
+): Record<string, unknown> {
+  return definedFields({
+    delete_record_ids: input.deleteRecordIds,
+    block_sender: input.blockSender,
+  })
+}
+
+/** What marking a submission as spam answers with. */
+export interface FormSubmissionMarkedSpam {
+  /** The submission, now `spam` with the reason `marked_by_member` and no links. */
+  readonly submission: FormSubmission
+  /** The linked records that were deleted. */
+  readonly deletedRecordIds: readonly string[]
+  /** The block list entry for the sender, or null when the request did not ask for one. */
+  readonly blockedSender: FormBlockedSender | null
+}
+
+export const formSubmissionMarkedSpamSchema: z.ZodType<FormSubmissionMarkedSpam, unknown> = z
+  .object({
+    submission: formSubmissionSchema,
+    deleted_record_ids: z.array(idSchema),
+    blocked_sender: formBlockedSenderSchema.nullable(),
+  })
+  .transform(
+    (wire): FormSubmissionMarkedSpam => ({
+      submission: wire.submission,
+      deletedRecordIds: wire.deleted_record_ids,
+      blockedSender: wire.blocked_sender,
+    }),
+  )

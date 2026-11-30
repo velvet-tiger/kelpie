@@ -80,6 +80,7 @@ import { EXISTING_RECORD_REASON, checkMappedAnswers } from './mappedValueChecks.
 import type { RefusedMappedValue } from './mappedValueChecks.ts'
 import { SPAM_RETENTION_DAYS } from './spam.ts'
 import type { SpamCheck, SpamCheckInput } from './spam.ts'
+import type { BlockedSendersService } from './blockedSenders.ts'
 import {
   NEW_COMPANY_DEFAULTS,
   NEW_PERSON_DEFAULTS,
@@ -103,7 +104,8 @@ import {
  * id and form slug in the URL are all it names. Every query below is scoped to
  * the workspace of the form those two resolve to.
  *
- * A submit the spam check catches (`spam.ts`) is stored as `spam` and stops
+ * A submit the spam check catches (`spam.ts`), or one from an address on the
+ * workspace's block list (`blockedSenders.ts`), is stored as `spam` and stops
  * there. `release` is the one operation here with an `Actor`: a member takes a
  * submission out of quarantine, and the same rules run on its stored answers.
  */
@@ -131,6 +133,8 @@ export interface SubmissionDependencies {
   /** Enqueued inside the submit's transaction when the form sends an email. */
   readonly sendEmailsJob: JobHandle<SendFormEmailsData>
   readonly spamCheck: SpamCheck
+  /** A submit from an address a member blocked is held, whatever the form's spam setting. */
+  readonly blockedSenders: Pick<BlockedSendersService, 'isBlocked'>
   readonly log: Logger
 }
 
@@ -138,7 +142,7 @@ export interface SubmissionDependencies {
 export interface SubmitOutcome {
   readonly submissionId: string
   readonly formId: string
-  /** `spam` when the spam check held the submit: every record id below is then null. */
+  /** `spam` when the submit was held: every record id below is then null. */
   readonly status: FormSubmissionStatus
   readonly personId: string | null
   readonly companyId: string | null
@@ -1441,6 +1445,16 @@ export function createFormSubmitService(dependencies: SubmissionDependencies): F
 
       // --- Persist submission + core activity + record events ---
 
+      // What a later mark as spam offers to delete by default. A record this
+      // submit matched was there before it, so it is not on the list.
+      const createdRecordIds = [
+        ...(person.created ? [person.record.id] : []),
+        ...(company?.created === true ? [company.record.id] : []),
+        ...(position?.created === true ? [position.record.id] : []),
+        ...[dealId, opportunityId, partnershipId, enquiryId].filter(
+          (id): id is string => id !== null,
+        ),
+      ]
       const outcome = {
         personId: person.record.id,
         companyId: company?.record.id ?? null,
@@ -1449,6 +1463,7 @@ export function createFormSubmitService(dependencies: SubmissionDependencies): F
         opportunityId,
         partnershipId,
         enquiryId,
+        createdRecordIds,
         actionLog,
       }
       // A released submission keeps its row, and so its id and the time it
@@ -1522,9 +1537,9 @@ export function createFormSubmitService(dependencies: SubmissionDependencies): F
   }
 
   /**
-   * Stores a submit the spam check caught, and nothing else: no person, no
-   * email, no event. The outcome has the shape of an accepted one, so the
-   * public response tells a bot nothing.
+   * Stores a submit the spam check caught, or one from a blocked address, and
+   * nothing else: no person, no email, no event. The outcome has the shape of
+   * an accepted one, so the public response tells a bot nothing.
    */
   async function quarantine(
     form: FormRecord,
@@ -1540,6 +1555,7 @@ export function createFormSubmitService(dependencies: SubmissionDependencies): F
       status: 'spam',
       spamReason: reason,
       submittedAt: now,
+      createdRecordIds: [],
       actionLog: [],
     })
 
@@ -1582,7 +1598,13 @@ export function createFormSubmitService(dependencies: SubmissionDependencies): F
       // Before the spam check, so unusable answers are a 409 (a stale page) or
       // a 422 whatever the check would say, and the response never depends on
       // it.
-      readAnswers(fields, answers)
+      const { intent } = readAnswers(fields, answers)
+
+      // Before the spam check and whatever the form's setting: a member chose
+      // to block this address, and asking a CAPTCHA vendor about it is wasted.
+      if (await dependencies.blockedSenders.isBlocked(form.workspaceId, intent.email)) {
+        return quarantine(form, answers, 'blocked_sender')
+      }
 
       const spamReason = await dependencies.spamCheck.check(form, spam)
 

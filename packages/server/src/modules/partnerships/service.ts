@@ -6,7 +6,7 @@ import { AppError } from '../../lib/errors.ts'
 import type { IdFactory } from '../../lib/ids.ts'
 import { readListWindow, toPage } from '../../lib/pagination.ts'
 import type { ListQueryParameters, Page } from '../../lib/pagination.ts'
-import type { TransactionScope } from '../../runtime/transaction.ts'
+import type { BufferedEvents, Transaction, TransactionScope } from '../../runtime/transaction.ts'
 import type { ActivityRecorder } from '../activities/recorder.ts'
 import {
   describeCreation,
@@ -501,18 +501,40 @@ export function createPartnershipsService(
       const workspaceId = requireWorkspaceId(actor)
 
       await dependencies.transaction(async ({ tx, events }) => {
-        await require(workspaceId, id)
-
-        await clearConversionPointersToTarget(tx, workspaceId, 'partnership', id)
-
-        // Notes, activities, decisions, plan items, and person_links have no
-        // key back to the partnership, so they are removed here, in the same
-        // transaction.
-        await deleteRecordsAttachedTo(tx, workspaceId, 'partnership', id)
-        await repository.deletePartnership(tx, workspaceId, id)
-
-        events.emit('partnerships.partnership.deleted', { type: 'partnership', id }, {})
+        await deletePartnershipInTransaction(tx, events, workspaceId, id)
       }, { workspaceId, actor: toEventActor(actor) })
     },
   }
+}
+
+/**
+ * The partnership delete, on the caller's transaction.
+ *
+ * `remove` runs it in a transaction of its own. Another module that must
+ * delete a partnership as part of a larger write, such as marking a form
+ * submission as spam, runs it on its transaction, so the cleanup and the
+ * `partnerships.partnership.deleted` event are the same as for a delete over the API.
+ * The caller checks the scope.
+ *
+ * @throws AppError 404 when the partnership is not in the workspace.
+ */
+export async function deletePartnershipInTransaction(
+  tx: Transaction,
+  events: BufferedEvents,
+  workspaceId: string,
+  id: string,
+): Promise<void> {
+  if ((await repository.findPartnership(tx, workspaceId, id)) === undefined) {
+    throw AppError.notFound('Partnership not found')
+  }
+
+  await clearConversionPointersToTarget(tx, workspaceId, 'partnership', id)
+
+  // Notes, activities, decisions, plan items, and person_links have no
+  // key back to the partnership, so they are removed here, in the same
+  // transaction.
+  await deleteRecordsAttachedTo(tx, workspaceId, 'partnership', id)
+  await repository.deletePartnership(tx, workspaceId, id)
+
+  events.emit('partnerships.partnership.deleted', { type: 'partnership', id }, {})
 }

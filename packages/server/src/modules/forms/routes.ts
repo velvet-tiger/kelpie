@@ -33,6 +33,8 @@ import type { Actor } from '../auth/actor.ts'
 import { requireWorkspaceId } from '../auth/actor.ts'
 import { resolveActorFrom } from '../auth/credentials.ts'
 import type { CredentialDependencies } from '../auth/credentials.ts'
+import { toBlockedSenderView } from './blockedSenders.ts'
+import type { BlockedSenderView, BlockedSendersService } from './blockedSenders.ts'
 import { embedSnippets } from './embed.ts'
 import type { FieldDraft } from './fields.ts'
 import {
@@ -48,6 +50,7 @@ import type {
   FormsService,
   UpdateFormInput,
 } from './service.ts'
+import type { FormSpamMarker, MarkSpamOutcome } from './markSpam.ts'
 import type { FormSubmitService } from './submission.ts'
 import {
   MAX_ID_LENGTH,
@@ -225,12 +228,32 @@ export const deleteSubmissionsBody = z.strictObject({
   ids: z.array(z.string().min(1)).min(1).max(FORM_SUBMISSION_DELETE_MAX_IDS),
 })
 
+/**
+ * `POST /v1/forms/:id/submissions/:submissionId/mark-spam`. A submission links
+ * at most one record of each of the seven kinds, so seven ids is every one.
+ */
+export const markSpamBody = z.strictObject({
+  delete_record_ids: z
+    .array(z.string().min(1).max(MAX_ID_LENGTH))
+    .max(FORM_SUBMISSION_LINK_TARGETS.length)
+    .default([]),
+  block_sender: z.boolean().default(false),
+})
+
+/** `POST /v1/form-blocked-senders`. The address is normalised by the service. */
+export const blockedSenderBody = z.strictObject({
+  email: z.string().min(1).max(MAX_SHORT_TEXT_LENGTH),
+})
+
 const statusFilter = z.enum(FORM_STATUSES)
 
 export interface FormsRoutesDependencies extends CredentialDependencies {
   readonly service: FormsService
   /** For the release of a submission the spam check held. */
   readonly submissions: FormSubmitService
+  /** For marking an accepted submission as spam. */
+  readonly spamMarker: FormSpamMarker
+  readonly blockedSenders: BlockedSendersService
 }
 
 /**
@@ -514,12 +537,36 @@ export function formSubmissionResponse(submission: FormSubmissionView): Record<s
     opportunity_id: submission.opportunityId,
     partnership_id: submission.partnershipId,
     enquiry_id: submission.enquiryId,
+    created_record_ids: submission.createdRecordIds,
     action_log: submission.actionLog.map((entry) => ({
       action: entry.action,
       status: entry.status,
       detail: entry.detail,
     })),
     created_at: submission.createdAt.toISOString(),
+  }
+}
+
+export function blockedSenderResponse(blocked: BlockedSenderView): Record<string, unknown> {
+  return {
+    id: blocked.id,
+    email: blocked.email,
+    created_by: blocked.createdBy,
+    source_submission_id: blocked.sourceSubmissionId,
+    created_at: blocked.createdAt.toISOString(),
+  }
+}
+
+export function markSpamResponse(outcome: MarkSpamOutcome): Record<string, unknown> {
+  const { workspaceId: _workspaceId, ...submission } = outcome.submission
+
+  return {
+    submission: formSubmissionResponse(submission),
+    deleted_record_ids: outcome.deletedRecordIds,
+    blocked_sender:
+      outcome.blockedSender === null
+        ? null
+        : blockedSenderResponse(toBlockedSenderView(outcome.blockedSender)),
   }
 }
 
@@ -749,6 +796,52 @@ export function mountFormsRoutes(router: Hono, dependencies: FormsRoutesDependen
     )
 
     return context.json(formSubmissionResponse(submission))
+  })
+
+  /**
+   * Marks an accepted submission as spam: the opposite of a release. The
+   * submission is held again with the reason `marked_by_member` and its links
+   * are cleared. The body may name linked records to delete, each needing its
+   * own delete scope, and may block the sender's address.
+   */
+  router.post('/forms/:id/submissions/:submissionId/mark-spam', async (context) => {
+    const body = await readJsonBody(context, markSpamBody)
+    const outcome = await dependencies.spamMarker.markSpam(
+      await requireActor(context),
+      context.req.param('id'),
+      context.req.param('submissionId'),
+      { deleteRecordIds: body.delete_record_ids, blockSender: body.block_sender },
+    )
+
+    return context.json(markSpamResponse(outcome))
+  })
+
+  /** The workspace's blocked senders, newest first. Cursor paged. */
+  router.get('/form-blocked-senders', async (context) => {
+    const page = await dependencies.blockedSenders.list(
+      await requireActor(context),
+      readListParameters(context),
+    )
+
+    return context.json(pageBody(page, blockedSenderResponse))
+  })
+
+  /**
+   * Blocks an address from every form of the workspace. `201` with the new
+   * row, or `200` with the row that already blocks the address.
+   */
+  router.post('/form-blocked-senders', async (context) => {
+    const body = await readJsonBody(context, blockedSenderBody)
+    const added = await dependencies.blockedSenders.create(await requireActor(context), body.email)
+
+    return context.json(blockedSenderResponse(added.blockedSender), added.created ? 201 : 200)
+  })
+
+  /** Unblocks an address. Submissions already held stay held. */
+  router.delete('/form-blocked-senders/:id', async (context) => {
+    await dependencies.blockedSenders.remove(await requireActor(context), context.req.param('id'))
+
+    return context.body(null, 204)
   })
 
   /**

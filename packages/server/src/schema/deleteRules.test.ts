@@ -291,6 +291,7 @@ describe.skipIf(connectionString === undefined)('migrations', () => {
       expect(names).toContain('form_attach_targets')
       expect(names).toContain('form_notify_recipients')
       expect(names).toContain('form_email_sends')
+      expect(names).toContain('form_blocked_senders')
       expect(names).toContain('custom_field_definitions')
       expect(names).toContain('consent_purposes')
       expect(names).toContain('person_consents')
@@ -306,7 +307,7 @@ describe.skipIf(connectionString === undefined)('migrations', () => {
       expect(names).toContain('oauth_connections')
       expect(names).toContain('oauth_grants')
       expect(names).toContain('oauth_tokens')
-      expect(names).toHaveLength(55)
+      expect(names).toHaveLength(56)
     } finally {
       await database.close()
     }

@@ -11,7 +11,7 @@ import { mapPage, readListWindow, toPage } from '../../lib/pagination.ts'
 import type { ListQueryParameters, Page } from '../../lib/pagination.ts'
 import { limitFor } from '../../runtime/entitlements.ts'
 import type { EntitlementRegistry } from '../../runtime/entitlements.ts'
-import type { TransactionScope } from '../../runtime/transaction.ts'
+import type { BufferedEvents, Transaction, TransactionScope } from '../../runtime/transaction.ts'
 import type { ActivityRecorder } from '../activities/recorder.ts'
 import { describeCreation, describeUpdate } from '../activities/wording.ts'
 import type { FieldLabels } from '../activities/wording.ts'
@@ -431,51 +431,76 @@ export function createPeopleService(dependencies: PeopleDependencies): PeopleSer
 
       await dependencies.transaction(
         async ({ tx, events }) => {
-          await require(workspaceId, id)
-
-          // Notes, activities and decisions carry no foreign key to their target,
-          // so nothing in the database removes them. Same transaction: if the
-          // delete below is refused, these come back with it.
-          await deleteRecordsAttachedTo(tx, workspaceId, 'person', id)
-
-          // The candidacy rows themselves cascade, which is why their interview
-          // notes have to be taken here: no hiring service sees that delete.
-          await deleteRecordsAttachedToCandidaciesOf(tx, workspaceId, id)
-          await deleteRecordsAttachedToAttendancesOf(tx, workspaceId, { personId: id })
-
-          // A person delete failing on a foreign key aborts the enclosing
-          // transaction, so the follow-up read that names the referring pipeline
-          // types would run against a dead tx. Wrap only the delete in a nested
-          // transaction: drizzle emits SAVEPOINT/ROLLBACK TO for it, so the
-          // outer tx survives the refusal and the listLinkedTargetTypes read
-          // below sees person_links.
-          let deleteError: unknown = null
-
-          try {
-            await tx.transaction(async (savepoint) => {
-              await repository.deletePerson(savepoint, workspaceId, id)
-            })
-          } catch (error: unknown) {
-            deleteError = error
-          }
-
-          if (deleteError !== null) {
-            if (isReferenceViolation(deleteError)) {
-              if (referenceViolationTable(deleteError) === 'person_links') {
-                const types = await personLinks.listLinkedTargetTypes(tx, workspaceId, id)
-                throw referencedByPipelineRecords('person', types)
-              }
-
-              throw referencedElsewhere(deleteError, 'person')
-            }
-
-            throw deleteError
-          }
-
-          events.emit('people.person.deleted', { type: 'person', id }, {})
+          await deletePersonInTransaction(tx, events, workspaceId, id)
         },
         { workspaceId, actor: toEventActor(actor) },
       )
     },
   }
+}
+
+/**
+ * The person delete, on the caller's transaction.
+ *
+ * `remove` runs it in a transaction of its own. Another module that must
+ * delete a person as part of a larger write, such as marking a form
+ * submission as spam, runs it on its transaction, so the cleanup, the refusal
+ * and the `people.person.deleted` event are the same as for a delete over the
+ * API. The caller checks the scope.
+ *
+ * @throws AppError 404 when the person is not in the workspace, 409 when a
+ *   pipeline record or another independent record still refers to them.
+ */
+export async function deletePersonInTransaction(
+  tx: Transaction,
+  events: BufferedEvents,
+  workspaceId: string,
+  id: string,
+): Promise<void> {
+  // A person in another workspace is indistinguishable from one that never
+  // existed.
+  if ((await repository.findPerson(tx, workspaceId, id)) === undefined) {
+    throw AppError.notFound('Person not found')
+  }
+
+  // Notes, activities and decisions carry no foreign key to their target,
+  // so nothing in the database removes them. Same transaction: if the
+  // delete below is refused, these come back with it.
+  await deleteRecordsAttachedTo(tx, workspaceId, 'person', id)
+
+  // The candidacy rows themselves cascade, which is why their interview
+  // notes have to be taken here: no hiring service sees that delete.
+  await deleteRecordsAttachedToCandidaciesOf(tx, workspaceId, id)
+  await deleteRecordsAttachedToAttendancesOf(tx, workspaceId, { personId: id })
+
+  // A person delete failing on a foreign key aborts the enclosing
+  // transaction, so the follow-up read that names the referring pipeline
+  // types would run against a dead tx. Wrap only the delete in a nested
+  // transaction: drizzle emits SAVEPOINT/ROLLBACK TO for it, so the
+  // outer tx survives the refusal and the listLinkedTargetTypes read
+  // below sees person_links.
+  let deleteError: unknown = null
+
+  try {
+    await tx.transaction(async (savepoint) => {
+      await repository.deletePerson(savepoint, workspaceId, id)
+    })
+  } catch (error: unknown) {
+    deleteError = error
+  }
+
+  if (deleteError !== null) {
+    if (isReferenceViolation(deleteError)) {
+      if (referenceViolationTable(deleteError) === 'person_links') {
+        const types = await personLinks.listLinkedTargetTypes(tx, workspaceId, id)
+        throw referencedByPipelineRecords('person', types)
+      }
+
+      throw referencedElsewhere(deleteError, 'person')
+    }
+
+    throw deleteError
+  }
+
+  events.emit('people.person.deleted', { type: 'person', id }, {})
 }

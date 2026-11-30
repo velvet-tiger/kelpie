@@ -4,8 +4,8 @@ import { AppError } from '../../lib/errors.ts'
 import type { IdFactory } from '../../lib/ids.ts'
 import { mapPage, readListWindow, toPage } from '../../lib/pagination.ts'
 import type { ListQueryParameters, Page } from '../../lib/pagination.ts'
-import type { Queryable, TransactionScope } from '../../runtime/transaction.ts'
-import type { ActivityRecorder } from '../activities/recorder.ts'
+import type { BufferedEvents, Queryable, Transaction, TransactionScope } from '../../runtime/transaction.ts'
+import type { ActivityAuthor, ActivityRecorder } from '../activities/recorder.ts'
 import { describeLink, describeUnlink } from '../activities/wording.ts'
 import { toEventActor } from '../../lib/actor.ts'
 import type { Actor } from '../auth/actor.ts'
@@ -272,31 +272,76 @@ export function createPositionsService(dependencies: PositionsDependencies): Pos
       const workspaceId = requireWorkspaceId(actor)
 
       await dependencies.transaction(async ({ tx, events }) => {
-        const position = await require(workspaceId, id)
-        const ends = await requireEnds(workspaceId, position)
-
-        await repository.deletePosition(tx, workspaceId, id)
-
-        // Both ends, mirroring the link. Only this route files the unlink: the
-        // foreign keys take positions with either end, and that path never
-        // reaches a service.
-        await dependencies.recordActivity(tx, workspaceId, actor, {
-          targetType: 'person',
-          targetId: position.personId,
-          kind: 'unlinked',
-          ...describeUnlink('company', ends.companyName),
-          subject: { type: 'company', id: position.companyId },
-        })
-        await dependencies.recordActivity(tx, workspaceId, actor, {
-          targetType: 'company',
-          targetId: position.companyId,
-          kind: 'unlinked',
-          ...describeUnlink('person', ends.personName),
-          subject: { type: 'person', id: position.personId },
-        })
-
-        events.emit('positions.position.deleted', { type: 'position', id }, {})
+        await deletePositionInTransaction(
+          tx,
+          events,
+          dependencies.recordActivity,
+          actor,
+          workspaceId,
+          id,
+        )
       }, { workspaceId, actor: toEventActor(actor) })
     },
   }
+}
+
+/**
+ * The position delete, on the caller's transaction.
+ *
+ * `remove` runs it in a transaction of its own. Another module that must
+ * delete a position as part of a larger write, such as marking a form
+ * submission as spam, runs it on its transaction, so the unlink activities and
+ * the `positions.position.deleted` event are the same as for a delete over the
+ * API. The caller checks the scope.
+ *
+ * @param author Who the unlink activities name.
+ * @throws AppError 404 when the position, or either of its ends, is not in the
+ *   workspace.
+ */
+export async function deletePositionInTransaction(
+  tx: Transaction,
+  events: BufferedEvents,
+  recordActivity: ActivityRecorder,
+  author: ActivityAuthor,
+  workspaceId: string,
+  id: string,
+): Promise<void> {
+  const position = await repository.findPosition(tx, workspaceId, id)
+
+  if (position === undefined) {
+    throw AppError.notFound('Position not found')
+  }
+
+  const person = await personRepository.findPerson(tx, workspaceId, position.personId)
+  const company = await companyRepository.findCompany(tx, workspaceId, position.companyId)
+
+  if (person === undefined) {
+    throw AppError.notFound('Person not found')
+  }
+
+  if (company === undefined) {
+    throw AppError.notFound('Company not found')
+  }
+
+  await repository.deletePosition(tx, workspaceId, id)
+
+  // Both ends, mirroring the link. Only this route files the unlink: the
+  // foreign keys take positions with either end, and that path never
+  // reaches a service.
+  await recordActivity(tx, workspaceId, author, {
+    targetType: 'person',
+    targetId: position.personId,
+    kind: 'unlinked',
+    ...describeUnlink('company', company.name),
+    subject: { type: 'company', id: position.companyId },
+  })
+  await recordActivity(tx, workspaceId, author, {
+    targetType: 'company',
+    targetId: position.companyId,
+    kind: 'unlinked',
+    ...describeUnlink('person', person.name),
+    subject: { type: 'person', id: position.personId },
+  })
+
+  events.emit('positions.position.deleted', { type: 'position', id }, {})
 }

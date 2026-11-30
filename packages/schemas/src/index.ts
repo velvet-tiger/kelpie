@@ -393,16 +393,24 @@ export type {
 export {
   FORM_SUBMISSION_DELETE_MAX_IDS,
   FORM_SUBMISSION_LINK_TARGETS,
+  formBlockedSenderBody,
+  formBlockedSenderSchema,
+  formSubmissionMarkedSpamSchema,
   formSubmissionSchema,
   formSubmissionsDeletedSchema,
   formSubmitResultSchema,
+  markFormSubmissionSpamBody,
 } from './formSubmission.ts'
 export type {
+  FormBlockedSender,
+  FormBlockedSenderInput,
   FormSubmission,
   FormSubmissionActionEntry,
   FormSubmissionLinkTarget,
+  FormSubmissionMarkedSpam,
   FormSubmissionsDeleted,
   FormSubmitResult,
+  MarkFormSubmissionSpamInput,
 } from './formSubmission.ts'
 
 export {

@@ -386,6 +386,79 @@ export async function claimSpamSubmission(
   return claimed
 }
 
+/**
+ * Reads one submission and locks its row until the transaction ends.
+ *
+ * Marking a submission as spam reads its links, checks the request against
+ * them, and then clears them. The lock keeps a second mark or a release from
+ * changing the row between the read and the write.
+ */
+export async function lockSubmission(
+  db: Queryable,
+  workspaceId: string,
+  formId: string,
+  id: string,
+): Promise<FormSubmissionRecord | undefined> {
+  const [row] = await db
+    .select()
+    .from(formSubmissions)
+    .where(
+      and(
+        eq(formSubmissions.workspaceId, workspaceId),
+        eq(formSubmissions.formId, formId),
+        eq(formSubmissions.id, id),
+      ),
+    )
+    .limit(1)
+    .for('update')
+
+  return row
+}
+
+/**
+ * Puts an `accepted` submission into quarantine, as a member marking it spam.
+ *
+ * The links and `created_record_ids` are cleared, so a later release runs the
+ * submit rules on a clean row. The records themselves are not touched here.
+ * `action_log` stays as the evidence of what ran and what was sent, until a
+ * release replaces it.
+ *
+ * The status is the lock, as in `claimSpamSubmission`: a row that is not
+ * `accepted` any more gives undefined.
+ */
+export async function markSubmissionSpam(
+  db: Queryable,
+  workspaceId: string,
+  formId: string,
+  id: string,
+): Promise<FormSubmissionRecord | undefined> {
+  const [marked] = await db
+    .update(formSubmissions)
+    .set({
+      status: 'spam',
+      spamReason: 'marked_by_member',
+      personId: null,
+      companyId: null,
+      positionId: null,
+      dealId: null,
+      opportunityId: null,
+      partnershipId: null,
+      enquiryId: null,
+      createdRecordIds: [],
+    })
+    .where(
+      and(
+        eq(formSubmissions.workspaceId, workspaceId),
+        eq(formSubmissions.formId, formId),
+        eq(formSubmissions.id, id),
+        eq(formSubmissions.status, 'accepted'),
+      ),
+    )
+    .returning()
+
+  return marked
+}
+
 export async function updateSubmission(
   db: Queryable,
   workspaceId: string,

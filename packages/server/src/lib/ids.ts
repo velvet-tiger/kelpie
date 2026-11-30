@@ -64,6 +64,8 @@ export const idPrefixes = {
    * `action_log`, so the prefix is not a public one.
    */
   formEmailSend: 'fes',
+  /** An address on a workspace's block list for form submits. */
+  formBlockedSender: 'fbs',
   webhook: 'wh',
   /** One settled delivery. The prefix arrived with the delivery log. */
   webhookDelivery: 'whd',

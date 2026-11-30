@@ -249,6 +249,19 @@ describe('resolveRestScope', () => {
     expect(resolveRestScope('POST', '/v1/forms/frm_1/submissions/sub_1/release')).toBe('forms:write')
   })
 
+  it('needs forms write to mark a submission as spam', () => {
+    expect(resolveRestScope('POST', '/v1/forms/frm_1/submissions/sub_1/mark-spam')).toBe('forms:write')
+    expect(resolveRestScope('GET', '/v1/forms/frm_1/submissions/sub_1/mark-spam')).toBeNull()
+  })
+
+  it('needs forms read to list blocked senders and forms write to change the list', () => {
+    expect(resolveRestScope('GET', '/v1/form-blocked-senders')).toBe('forms:read')
+    expect(resolveRestScope('POST', '/v1/form-blocked-senders')).toBe('forms:write')
+    expect(resolveRestScope('DELETE', '/v1/form-blocked-senders/fbs_1')).toBe('forms:write')
+    expect(resolveRestScope('GET', '/v1/form-blocked-senders/fbs_1')).toBeNull()
+    expect(resolveRestScope('PATCH', '/v1/form-blocked-senders/fbs_1')).toBeNull()
+  })
+
   it('needs ai read to see AI settings and runs, and ai write to change settings or run intake', () => {
     expect(resolveRestScope('GET', '/v1/ai/settings')).toBe('ai:read')
     expect(resolveRestScope('GET', '/v1/ai/runs')).toBe('ai:read')

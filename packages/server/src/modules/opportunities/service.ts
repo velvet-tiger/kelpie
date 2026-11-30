@@ -6,7 +6,7 @@ import { AppError } from '../../lib/errors.ts'
 import type { IdFactory } from '../../lib/ids.ts'
 import { readListWindow, toPage } from '../../lib/pagination.ts'
 import type { ListQueryParameters, Page } from '../../lib/pagination.ts'
-import type { TransactionScope } from '../../runtime/transaction.ts'
+import type { BufferedEvents, Transaction, TransactionScope } from '../../runtime/transaction.ts'
 import type { ActivityRecorder } from '../activities/recorder.ts'
 import {
   describeCreation,
@@ -496,18 +496,40 @@ export function createOpportunitiesService(
       const workspaceId = requireWorkspaceId(actor)
 
       await dependencies.transaction(async ({ tx, events }) => {
-        await require(workspaceId, id)
-
-        await clearConversionPointersToTarget(tx, workspaceId, 'opportunity', id)
-
-        // Notes, activities, decisions, plan items, and person_links have no
-        // foreign key to their target, so the deleting service removes them
-        // here, in the same transaction. Nothing else references an opportunity.
-        await deleteRecordsAttachedTo(tx, workspaceId, 'opportunity', id)
-        await repository.deleteOpportunity(tx, workspaceId, id)
-
-        events.emit('opportunities.opportunity.deleted', { type: 'opportunity', id }, {})
+        await deleteOpportunityInTransaction(tx, events, workspaceId, id)
       }, { workspaceId, actor: toEventActor(actor) })
     },
   }
+}
+
+/**
+ * The opportunity delete, on the caller's transaction.
+ *
+ * `remove` runs it in a transaction of its own. Another module that must
+ * delete an opportunity as part of a larger write, such as marking a form
+ * submission as spam, runs it on its transaction, so the cleanup and the
+ * `opportunities.opportunity.deleted` event are the same as for a delete over the API.
+ * The caller checks the scope.
+ *
+ * @throws AppError 404 when the opportunity is not in the workspace.
+ */
+export async function deleteOpportunityInTransaction(
+  tx: Transaction,
+  events: BufferedEvents,
+  workspaceId: string,
+  id: string,
+): Promise<void> {
+  if ((await repository.findOpportunity(tx, workspaceId, id)) === undefined) {
+    throw AppError.notFound('Opportunity not found')
+  }
+
+  await clearConversionPointersToTarget(tx, workspaceId, 'opportunity', id)
+
+  // Notes, activities, decisions, plan items, and person_links have no
+  // foreign key to their target, so the deleting service removes them
+  // here, in the same transaction. Nothing else references an opportunity.
+  await deleteRecordsAttachedTo(tx, workspaceId, 'opportunity', id)
+  await repository.deleteOpportunity(tx, workspaceId, id)
+
+  events.emit('opportunities.opportunity.deleted', { type: 'opportunity', id }, {})
 }
