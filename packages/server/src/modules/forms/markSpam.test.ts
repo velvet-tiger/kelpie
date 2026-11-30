@@ -2,6 +2,8 @@ import { formBlockedSenderSchema, formSubmissionMarkedSpamSchema } from '@kelpie
 import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
+import { createEntitlementRegistry } from '../../runtime/entitlements.ts'
+import type { TransactionScope } from '../../runtime/transaction.ts'
 import { createTestApp } from '../../testing/app.ts'
 import type { TestApp } from '../../testing/app.ts'
 import { createTestClient, readList, readRecord, readString } from '../../testing/client.ts'
@@ -9,12 +11,15 @@ import type { TestClient, TestOwner } from '../../testing/client.ts'
 import { connectTestDatabase, testDatabaseUrl } from '../../testing/database.ts'
 import type { TestDatabase } from '../../testing/database.ts'
 import { TEST_ENVIRONMENT } from '../../testing/environment.ts'
+import { workspaceKeyActor } from '../../testing/fixtures.ts'
 import { createTestServices } from '../../testing/services.ts'
+import { createActivityRecorder } from '../activities/index.ts'
 import { companies } from '../companies/schema.ts'
 import { coreModules } from '../core.ts'
 import { deals } from '../deals/schema.ts'
 import { people } from '../people/schema.ts'
 import { positions } from '../positions/schema.ts'
+import { MARK_SPAM_CONTENDED_MESSAGE, MARK_SPAM_RETRIES, createFormSpamMarker } from './markSpam.ts'
 import { formBlockedSenders, formSubmissions } from './schema.ts'
 
 /**
@@ -452,7 +457,11 @@ describe.skipIf(connectionString === undefined)('marking a form submission as sp
     expect(gone).toHaveLength(0)
   })
 
-  it('removes the attach links the submission made, so the person it created can go', async () => {
+  /** A form that attaches its submitter to an opportunity the workspace keeps. */
+  async function attachingForm(): Promise<{
+    readonly form: Record<string, unknown>
+    readonly opportunityId: string
+  }> {
     const stages = await client.send('GET', '/v1/pipeline_stages?kind=opportunity', { cookie: acme.cookie })
     const stageId = readString(readList(await stages.json())[0], 'id')
     const opportunity = await client.send('POST', '/v1/opportunities', {
@@ -464,11 +473,23 @@ describe.skipIf(connectionString === undefined)('marking a form submission as sp
       create_deal: false,
       attach_targets: [{ target_type: 'opportunity', target_id: opportunityId }],
     })
+
+    return { form, opportunityId }
+  }
+
+  it('removes the attach links the submission made, recorded as an unlink, so the person can go', async () => {
+    const { form, opportunityId } = await attachingForm()
     const submission = await submitted(form, answersFor(form))
 
     expect(submission.action_log).toEqual([
       { action: `attach:opportunity:${opportunityId}`, status: 'ok', detail: 'linked' },
     ])
+
+    const updated: string[] = []
+
+    harness.services.events.subscribe('opportunities.opportunity.updated', (event) => {
+      updated.push(`${event.target.id}:${event.data.changed.join(',')}`)
+    })
 
     const response = await markSpam(form, submission, { delete_record_ids: [submission.person_id] })
 
@@ -479,6 +500,113 @@ describe.skipIf(connectionString === undefined)('marking a form submission as sp
 
     expect(after.status).toBe(200)
     expect(readRecord(await after.json()).person_ids).toEqual([])
+
+    await harness.services.events.drain()
+
+    expect(updated).toEqual([`${opportunityId}:personIds`])
+
+    const activities = await client.send(
+      'GET',
+      `/v1/activities?target_type=opportunity&target_id=${opportunityId}`,
+      { cookie: acme.cookie },
+    )
+
+    expect(readList(await activities.json())).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ kind: 'unlinked', action: 'unlinked from person', detail: 'Alex Rivera' }),
+      ]),
+    )
+  })
+
+  it('refuses to remove the person from a kept record without its write scope, and writes nothing', async () => {
+    const { form, opportunityId } = await attachingForm()
+    const submission = await submitted(form, answersFor(form))
+    const response = await markSpam(
+      form,
+      submission,
+      { delete_record_ids: [submission.person_id] },
+      { bearer: await key(['forms:write', 'people:delete']) },
+    )
+
+    expect(response.status).toBe(403)
+    expect(readString(readRecord(await response.json()).error, 'message')).toContain('opportunities:write')
+    expect(await count(people)).toBe(1)
+
+    const after = await client.send('GET', `/v1/opportunities/${opportunityId}`, { cookie: acme.cookie })
+
+    expect(readRecord(await after.json()).person_ids).toEqual([submission.person_id])
+    expect(await read(form, readString(submission, 'id'))).toMatchObject({ status: 'accepted' })
+
+    const allowed = await markSpam(
+      form,
+      submission,
+      { delete_record_ids: [submission.person_id] },
+      { bearer: await key(['forms:write', 'people:delete', 'opportunities:write']) },
+    )
+
+    expect(allowed.status).toBe(200)
+  })
+
+  describe('when Postgres aborts the transaction', () => {
+    /** A transaction scope that fails the first `failures` runs as a deadlock would. */
+    function flakyTransaction(failures: number): { scope: TransactionScope; runs: () => number } {
+      let runs = 0
+
+      const scope: TransactionScope = (work, options) => {
+        runs += 1
+
+        if (runs <= failures) {
+          return Promise.reject(Object.assign(new Error('deadlock detected'), { code: '40P01' }))
+        }
+
+        return harness.services.transaction(work, options)
+      }
+
+      return { scope, runs: () => runs }
+    }
+
+    function marker(transaction: TransactionScope): ReturnType<typeof createFormSpamMarker> {
+      return createFormSpamMarker({
+        transaction,
+        createId: harness.services.createId,
+        now: () => new Date(current),
+        recordActivity: createActivityRecorder({ createId: harness.services.createId, now: () => new Date(current) }),
+        entitlements: createEntitlementRegistry(),
+      })
+    }
+
+    it('runs again after one deadlock and succeeds', async () => {
+      const form = await createForm()
+      const submission = await submitted(form, answersFor(form))
+      const flaky = flakyTransaction(1)
+      const outcome = await marker(flaky.scope).markSpam(
+        workspaceKeyActor(acme.workspaceId),
+        readString(form, 'id'),
+        readString(submission, 'id'),
+        { deleteRecordIds: [readString(submission, 'deal_id')], blockSender: false },
+      )
+
+      expect(flaky.runs()).toBe(2)
+      expect(outcome.submission.status).toBe('spam')
+      expect(await count(deals)).toBe(0)
+    })
+
+    it('answers 409 when every run deadlocks, and writes nothing', async () => {
+      const form = await createForm()
+      const submission = await submitted(form, answersFor(form))
+      const flaky = flakyTransaction(Number.POSITIVE_INFINITY)
+
+      await expect(
+        marker(flaky.scope).markSpam(
+          workspaceKeyActor(acme.workspaceId),
+          readString(form, 'id'),
+          readString(submission, 'id'),
+          { deleteRecordIds: [], blockSender: false },
+        ),
+      ).rejects.toMatchObject({ code: 'conflict', message: MARK_SPAM_CONTENDED_MESSAGE })
+      expect(flaky.runs()).toBe(MARK_SPAM_RETRIES + 1)
+      expect(await read(form, readString(submission, 'id'))).toMatchObject({ status: 'accepted' })
+    })
   })
 
   it('refuses to delete a created company while its deal is kept, and writes nothing', async () => {

@@ -1,4 +1,4 @@
-import type { ApiKeyGranularScope, FormSubmissionLinkTarget } from '@kelpie/schemas'
+import type { ApiKeyGranularScope, FormSubmissionLinkTarget, PipelineKind } from '@kelpie/schemas'
 
 import { toEventActor } from '../../lib/actor.ts'
 import { requireApiKeyScope } from '../../lib/apiKeyScopes.ts'
@@ -11,6 +11,7 @@ import type { EntitlementRegistry } from '../../runtime/entitlements.ts'
 import { moduleCapabilityName } from '../../runtime/moduleConfig.ts'
 import type { BufferedEvents, Transaction, TransactionScope } from '../../runtime/transaction.ts'
 import type { ActivityRecorder } from '../activities/recorder.ts'
+import { describeUnlink } from '../activities/wording.ts'
 import type { Actor } from '../auth/actor.ts'
 import { actorUserId, requireWorkspaceId } from '../auth/actor.ts'
 import { deleteCompanyInTransaction } from '../companies/service.ts'
@@ -19,10 +20,12 @@ import { deleteDealInTransaction } from '../deals/service.ts'
 import { deleteEnquiryInTransaction } from '../enquiries/service.ts'
 import { deleteOpportunityInTransaction } from '../opportunities/service.ts'
 import { deletePartnershipInTransaction } from '../partnerships/service.ts'
+import * as peopleRepository from '../people/repository.ts'
 import { deletePersonInTransaction } from '../people/service.ts'
 import * as personLinks from '../personLinks.ts'
 import type { PipelineTarget } from '../personLinks.ts'
 import { deletePositionInTransaction } from '../positions/service.ts'
+import '../raises/events.ts'
 import * as blockedSenderRepository from './blockedSenderRepository.ts'
 import type { BlockedSenderRecord } from './blockedSenderRepository.ts'
 import { senderEmail } from './blockedSenders.ts'
@@ -112,6 +115,27 @@ const OWNING_MODULES: Readonly<Record<FormSubmissionLinkTarget, string>> = {
   opportunity: 'opportunities',
   partnership: 'partnerships',
   enquiry: 'enquiries',
+}
+
+/** The module that owns each pipeline kind a person link can point at. */
+const PIPELINE_MODULES: Readonly<Record<PipelineKind, string>> = {
+  enquiry: 'enquiries',
+  deal: 'deals',
+  opportunity: 'opportunities',
+  raise: 'raises',
+  partnership: 'partnerships',
+}
+
+/**
+ * The scope that removing a person from a pipeline record needs: the record's
+ * write scope, the same one its `PATCH` of `person_ids` needs.
+ */
+const LINK_WRITE_SCOPES: Readonly<Record<PipelineKind, ApiKeyGranularScope>> = {
+  enquiry: 'enquiries:write',
+  deal: 'deals:write',
+  opportunity: 'opportunities:write',
+  raise: 'raises:write',
+  partnership: 'partnerships:write',
 }
 
 const ATTACH_ENTRY = /^attach:([a-z]+):(.+)$/u
@@ -260,19 +284,64 @@ export function createFormSpamMarker(dependencies: MarkSpamDependencies): FormSp
   }
 
   /**
-   * Refuses a record whose module the workspace switched off, with the error
-   * the record's own `DELETE` route gives. A module that cannot be switched
-   * off declares no capability, so it is not asked.
+   * Refuses a write to a module the workspace switched off, with the error the
+   * module's own routes give. A module that cannot be switched off declares no
+   * capability, so it is not asked.
    */
-  async function requireModulesOn(workspaceId: string, records: readonly LinkedRecord[]): Promise<void> {
+  async function requireModulesOn(workspaceId: string, moduleIds: readonly string[]): Promise<void> {
     const declared = new Set(dependencies.entitlements.capabilities().map((capability) => capability.name))
 
-    for (const target of new Set(records.map((record) => record.target))) {
-      const name = moduleCapabilityName(OWNING_MODULES[target])
+    for (const moduleId of new Set(moduleIds)) {
+      const name = moduleCapabilityName(moduleId)
 
       if (declared.has(name)) {
         await requireCapability(dependencies.entitlements, workspaceId, name)
       }
+    }
+  }
+
+  /**
+   * Takes the person off one pipeline record, recorded as a `PATCH` of that
+   * record's `person_ids` records it: an `unlinked` activity on the record's
+   * timeline, naming the person, and the record's `updated` event with
+   * `personIds` changed.
+   */
+  async function unlinkFromPipeline(
+    tx: Transaction,
+    events: BufferedEvents,
+    actor: Actor,
+    workspaceId: string,
+    person: { readonly id: string; readonly name: string },
+    target: PipelineTarget,
+  ): Promise<void> {
+    await personLinks.unlinkPeople(tx, workspaceId, target, [person.id])
+    await dependencies.recordActivity(tx, workspaceId, actor, {
+      targetType: target.targetType,
+      targetId: target.targetId,
+      kind: 'unlinked',
+      ...describeUnlink('person', person.name),
+      subject: { type: 'person', id: person.id },
+    })
+
+    const record = { type: target.targetType, id: target.targetId }
+    const data = { changed: ['personIds'] }
+
+    switch (target.targetType) {
+      case 'deal':
+        events.emit('deals.deal.updated', record, data)
+        return
+      case 'opportunity':
+        events.emit('opportunities.opportunity.updated', record, data)
+        return
+      case 'partnership':
+        events.emit('partnerships.partnership.updated', record, data)
+        return
+      case 'enquiry':
+        events.emit('enquiries.enquiry.updated', record, data)
+        return
+      case 'raise':
+        events.emit('raises.raise.updated', record, data)
+        return
     }
   }
 
@@ -335,13 +404,40 @@ export function createFormSpamMarker(dependencies: MarkSpamDependencies): FormSp
         ])
       }
 
+      const person = chosen.find((record) => record.target === 'person')
+      const personRecord =
+        person === undefined ? undefined : await peopleRepository.findPerson(tx, workspaceId, person.id)
+
+      // The links this submission's attach actions made hold the person to
+      // records the request keeps, and a person delete is refused while any
+      // link remains. They are this submission's doing, so they go with it,
+      // but each is still a change to a record the caller keeps. Only links
+      // that are still there: one somebody already removed is nobody's change.
+      const held =
+        personRecord === undefined
+          ? []
+          : await personLinks.listTargetsOfPerson(tx, workspaceId, personRecord.id)
+      const unlinks = insertedAttachLinks(submission).filter((target) =>
+        held.some(
+          (link) => link.targetType === target.targetType && link.targetId === target.targetId,
+        ),
+      )
+
       // Before any write, so a caller missing one scope, or a record whose
-      // module is off, changes nothing.
+      // module is off, changes nothing. Removing the person from a kept record
+      // needs that record's write scope, as its own `PATCH` would.
       for (const record of chosen) {
         requireApiKeyScope(actor, DELETE_SCOPES[record.target])
       }
 
-      await requireModulesOn(workspaceId, chosen)
+      for (const target of unlinks) {
+        requireApiKeyScope(actor, LINK_WRITE_SCOPES[target.targetType])
+      }
+
+      await requireModulesOn(workspaceId, [
+        ...chosen.map((record) => OWNING_MODULES[record.target]),
+        ...unlinks.map((target) => PIPELINE_MODULES[target.targetType]),
+      ])
 
       // The row is locked, so this only fails if the status check above is
       // wrong. It stays a compare-and-set, like the release's claim.
@@ -354,14 +450,9 @@ export function createFormSpamMarker(dependencies: MarkSpamDependencies): FormSp
         throw AppError.conflict('This submission is already held as spam')
       }
 
-      const person = chosen.find((record) => record.target === 'person')
-
-      // The links this submission's attach actions made hold the person to
-      // records the request keeps, and a person delete is refused while any
-      // link remains. They are this submission's doing, so they go with it.
-      if (person !== undefined) {
-        for (const target of insertedAttachLinks(submission)) {
-          await personLinks.unlinkPeople(tx, workspaceId, target, [person.id])
+      if (personRecord !== undefined) {
+        for (const target of unlinks) {
+          await unlinkFromPipeline(tx, events, actor, workspaceId, personRecord, target)
         }
       }
 
