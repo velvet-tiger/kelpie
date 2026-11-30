@@ -1,4 +1,4 @@
-import { and, arrayContains, asc, eq, ilike, inArray, lt, or, sql } from 'drizzle-orm'
+import { and, arrayContains, asc, eq, ilike, inArray, or, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 import type {
@@ -253,7 +253,7 @@ export async function deleteFieldsById(
 
 /**
  * One form's submissions of one status. `accepted` and `spam` are two lists,
- * never one: a reader of what arrived does not want what the spam check held,
+ * never one: a reader of what arrived does not want what is held as spam,
  * and the quarantine is read on its own.
  */
 export function listSubmissions(
@@ -431,12 +431,15 @@ export async function markSubmissionSpam(
   workspaceId: string,
   formId: string,
   id: string,
+  marked: { readonly at: Date; readonly by: string | null },
 ): Promise<FormSubmissionRecord | undefined> {
-  const [marked] = await db
+  const [row] = await db
     .update(formSubmissions)
     .set({
       status: 'spam',
       spamReason: 'marked_by_member',
+      heldAt: marked.at,
+      markedBy: marked.by,
       personId: null,
       companyId: null,
       positionId: null,
@@ -456,7 +459,7 @@ export async function markSubmissionSpam(
     )
     .returning()
 
-  return marked
+  return row
 }
 
 export async function updateSubmission(
@@ -512,7 +515,11 @@ export async function deleteSubmissions(
 }
 
 /**
- * Deletes one form's `spam` submissions that arrived before `before`.
+ * Deletes one form's `spam` submissions held since before `before`.
+ *
+ * Counted from `held_at`, so a submission a member marked today is kept for
+ * the full period however long ago it arrived. A row held before `held_at`
+ * existed falls back to `submitted_at`, which was when it was held.
  *
  * @returns How many rows went.
  */
@@ -527,7 +534,8 @@ export async function deleteSpamSubmissionsBefore(
       and(
         eq(formSubmissions.formId, formId),
         eq(formSubmissions.status, 'spam'),
-        lt(formSubmissions.submittedAt, before),
+        // An ISO string with a cast: a raw `sql` parameter does not serialise a Date.
+        sql`coalesce(${formSubmissions.heldAt}, ${formSubmissions.submittedAt}) < ${before.toISOString()}::timestamptz`,
       ),
     )
     .returning({ id: formSubmissions.id })

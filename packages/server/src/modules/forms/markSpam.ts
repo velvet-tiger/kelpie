@@ -2,19 +2,26 @@ import type { ApiKeyGranularScope, FormSubmissionLinkTarget } from '@kelpie/sche
 
 import { toEventActor } from '../../lib/actor.ts'
 import { requireApiKeyScope } from '../../lib/apiKeyScopes.ts'
+import { isTransientTransactionFailure } from '../../lib/database.ts'
 import type { ErrorDetail } from '../../lib/errors.ts'
 import { AppError } from '../../lib/errors.ts'
 import type { IdFactory } from '../../lib/ids.ts'
+import { requireCapability } from '../../runtime/entitlements.ts'
+import type { EntitlementRegistry } from '../../runtime/entitlements.ts'
+import { moduleCapabilityName } from '../../runtime/moduleConfig.ts'
 import type { BufferedEvents, Transaction, TransactionScope } from '../../runtime/transaction.ts'
 import type { ActivityRecorder } from '../activities/recorder.ts'
 import type { Actor } from '../auth/actor.ts'
 import { actorUserId, requireWorkspaceId } from '../auth/actor.ts'
 import { deleteCompanyInTransaction } from '../companies/service.ts'
+import { isPipelineKind } from '../conversions/repoint.ts'
 import { deleteDealInTransaction } from '../deals/service.ts'
 import { deleteEnquiryInTransaction } from '../enquiries/service.ts'
 import { deleteOpportunityInTransaction } from '../opportunities/service.ts'
 import { deletePartnershipInTransaction } from '../partnerships/service.ts'
 import { deletePersonInTransaction } from '../people/service.ts'
+import * as personLinks from '../personLinks.ts'
+import type { PipelineTarget } from '../personLinks.ts'
 import { deletePositionInTransaction } from '../positions/service.ts'
 import * as blockedSenderRepository from './blockedSenderRepository.ts'
 import type { BlockedSenderRecord } from './blockedSenderRepository.ts'
@@ -42,8 +49,25 @@ import type { FormSubmissionRecord } from './repository.ts'
 export interface MarkSpamDependencies {
   readonly transaction: TransactionScope
   readonly createId: IdFactory
+  readonly now: () => Date
   readonly recordActivity: ActivityRecorder
+  /** A record whose module the workspace switched off is refused, as its own `DELETE` route refuses it. */
+  readonly entitlements: EntitlementRegistry
 }
+
+/**
+ * How many times a mark runs again after Postgres aborts it as a deadlock or a
+ * serialization conflict. The deletes take row locks across several tables
+ * (people, links, other submissions linked to the same records), so two marks
+ * or a mark and an ordinary delete can lock in opposite orders. Postgres
+ * breaks the deadlock by aborting one transaction, which rolls everything
+ * back, so running it again is safe. The same bound account deletion uses.
+ */
+export const MARK_SPAM_RETRIES = 2
+
+/** What a mark answers when every run was aborted. The caller can try again. */
+export const MARK_SPAM_CONTENDED_MESSAGE =
+  'The submission or its records changed while it was being marked as spam. Try again'
 
 export interface MarkSpamInput {
   /** Linked records of the submission to delete. Each must be one of its linked ids. */
@@ -77,6 +101,47 @@ export interface FormSpamMarker {
     submissionId: string,
     input: MarkSpamInput,
   ): Promise<MarkSpamOutcome>
+}
+
+/** The module that owns each kind of linked record, for its on-or-off switch. */
+const OWNING_MODULES: Readonly<Record<FormSubmissionLinkTarget, string>> = {
+  person: 'people',
+  company: 'companies',
+  position: 'positions',
+  deal: 'deals',
+  opportunity: 'opportunities',
+  partnership: 'partnerships',
+  enquiry: 'enquiries',
+}
+
+const ATTACH_ENTRY = /^attach:([a-z]+):(.+)$/u
+
+/**
+ * The person links this submission's attach actions inserted.
+ *
+ * The attach runner logs `attach:<type>:<id>` with the detail `linked` when it
+ * inserted the row, and `already linked` when the row was there before. Only
+ * the first kind is this submission's. An event attach makes an attendance,
+ * which goes with the person, so it is not here.
+ */
+function insertedAttachLinks(submission: FormSubmissionRecord): PipelineTarget[] {
+  return submission.actionLog.flatMap((entry): PipelineTarget[] => {
+    const match = ATTACH_ENTRY.exec(entry.action)
+    const targetType = match?.[1]
+    const targetId = match?.[2]
+
+    if (
+      entry.status !== 'ok' ||
+      entry.detail !== 'linked' ||
+      targetType === undefined ||
+      targetId === undefined ||
+      !isPipelineKind(targetType)
+    ) {
+      return []
+    }
+
+    return [{ targetType, targetId }]
+  })
 }
 
 /** One record a submission links, and the kind of record it is. */
@@ -194,78 +259,134 @@ export function createFormSpamMarker(dependencies: MarkSpamDependencies): FormSp
     }
   }
 
+  /**
+   * Refuses a record whose module the workspace switched off, with the error
+   * the record's own `DELETE` route gives. A module that cannot be switched
+   * off declares no capability, so it is not asked.
+   */
+  async function requireModulesOn(workspaceId: string, records: readonly LinkedRecord[]): Promise<void> {
+    const declared = new Set(dependencies.entitlements.capabilities().map((capability) => capability.name))
+
+    for (const target of new Set(records.map((record) => record.target))) {
+      const name = moduleCapabilityName(OWNING_MODULES[target])
+
+      if (declared.has(name)) {
+        await requireCapability(dependencies.entitlements, workspaceId, name)
+      }
+    }
+  }
+
   return {
     async markSpam(actor, formId, submissionId, input) {
-      const workspaceId = requireWorkspaceId(actor)
+      for (let attempt = 0; ; attempt += 1) {
+        try {
+          return await markOnce(actor, formId, submissionId, input)
+        } catch (error: unknown) {
+          if (!isTransientTransactionFailure(error)) {
+            throw error
+          }
 
-      return dependencies.transaction(async ({ tx, events }) => {
-        const form = await repository.findForm(tx, workspaceId, formId)
-
-        // A form in another workspace is indistinguishable from one that never
-        // existed.
-        if (form === undefined) {
-          throw AppError.notFound('Form not found')
+          if (attempt >= MARK_SPAM_RETRIES) {
+            throw AppError.conflict(MARK_SPAM_CONTENDED_MESSAGE)
+          }
         }
-
-        // Locked, so the links read here are the links cleared below. A second
-        // mark of the same submission waits here, then finds it held.
-        const submission = await repository.lockSubmission(tx, workspaceId, formId, submissionId)
-
-        if (submission === undefined) {
-          throw AppError.notFound('Submission not found')
-        }
-
-        if (submission.status === 'spam') {
-          throw AppError.conflict('This submission is already held as spam')
-        }
-
-        const chosen = chooseRecords(linkedRecords(submission), input.deleteRecordIds)
-        const email = input.blockSender
-          ? senderEmail(await repository.listFields(tx, form.id), submission.answers)
-          : undefined
-
-        if (input.blockSender && email === undefined) {
-          throw AppError.validationFailed('This submission has no email address to block', [
-            { field: 'block_sender', message: 'The submission has no email answer' },
-          ])
-        }
-
-        // Before any write, so a caller missing one scope changes nothing.
-        for (const record of chosen) {
-          requireApiKeyScope(actor, DELETE_SCOPES[record.target])
-        }
-
-        // The row is locked, so this only fails if the status check above is
-        // wrong. It stays a compare-and-set, like the release's claim.
-        const marked = await repository.markSubmissionSpam(tx, workspaceId, formId, submissionId)
-
-        if (marked === undefined) {
-          throw AppError.conflict('This submission is already held as spam')
-        }
-
-        for (const record of chosen) {
-          await deleteRecord(tx, events, actor, workspaceId, record)
-        }
-
-        const blocked =
-          email === undefined
-            ? null
-            : (
-                await blockedSenderRepository.insertBlockedSenderIfAbsent(tx, {
-                  id: dependencies.createId('formBlockedSender'),
-                  workspaceId,
-                  email,
-                  createdBy: actorUserId(actor),
-                  sourceSubmissionId: submission.id,
-                })
-              ).record
-
-        return {
-          submission: marked,
-          deletedRecordIds: chosen.map((record) => record.id),
-          blockedSender: blocked,
-        }
-      }, { workspaceId, actor: toEventActor(actor) })
+      }
     },
+  }
+
+  /** One run of the mark, in one transaction. */
+  async function markOnce(
+    actor: Actor,
+    formId: string,
+    submissionId: string,
+    input: MarkSpamInput,
+  ): Promise<MarkSpamOutcome> {
+    const workspaceId = requireWorkspaceId(actor)
+
+    return dependencies.transaction(async ({ tx, events }) => {
+      const form = await repository.findForm(tx, workspaceId, formId)
+
+      // A form in another workspace is indistinguishable from one that never
+      // existed.
+      if (form === undefined) {
+        throw AppError.notFound('Form not found')
+      }
+
+      // Locked, so the links read here are the links cleared below. A second
+      // mark of the same submission waits here, then finds it held.
+      const submission = await repository.lockSubmission(tx, workspaceId, formId, submissionId)
+
+      if (submission === undefined) {
+        throw AppError.notFound('Submission not found')
+      }
+
+      if (submission.status === 'spam') {
+        throw AppError.conflict('This submission is already held as spam')
+      }
+
+      const chosen = chooseRecords(linkedRecords(submission), input.deleteRecordIds)
+      const email = input.blockSender
+        ? senderEmail(await repository.listFields(tx, form.id), submission.answers)
+        : undefined
+
+      if (input.blockSender && email === undefined) {
+        throw AppError.validationFailed('This submission has no email address to block', [
+          { field: 'block_sender', message: 'The submission has no email answer' },
+        ])
+      }
+
+      // Before any write, so a caller missing one scope, or a record whose
+      // module is off, changes nothing.
+      for (const record of chosen) {
+        requireApiKeyScope(actor, DELETE_SCOPES[record.target])
+      }
+
+      await requireModulesOn(workspaceId, chosen)
+
+      // The row is locked, so this only fails if the status check above is
+      // wrong. It stays a compare-and-set, like the release's claim.
+      const marked = await repository.markSubmissionSpam(tx, workspaceId, formId, submissionId, {
+        at: dependencies.now(),
+        by: actorUserId(actor),
+      })
+
+      if (marked === undefined) {
+        throw AppError.conflict('This submission is already held as spam')
+      }
+
+      const person = chosen.find((record) => record.target === 'person')
+
+      // The links this submission's attach actions made hold the person to
+      // records the request keeps, and a person delete is refused while any
+      // link remains. They are this submission's doing, so they go with it.
+      if (person !== undefined) {
+        for (const target of insertedAttachLinks(submission)) {
+          await personLinks.unlinkPeople(tx, workspaceId, target, [person.id])
+        }
+      }
+
+      for (const record of chosen) {
+        await deleteRecord(tx, events, actor, workspaceId, record)
+      }
+
+      const blocked =
+        email === undefined
+          ? null
+          : (
+              await blockedSenderRepository.insertBlockedSenderIfAbsent(tx, {
+                id: dependencies.createId('formBlockedSender'),
+                workspaceId,
+                email,
+                createdBy: actorUserId(actor),
+                sourceSubmissionId: submission.id,
+              })
+            ).record
+
+      return {
+        submission: marked,
+        deletedRecordIds: chosen.map((record) => record.id),
+        blockedSender: blocked,
+      }
+    }, { workspaceId, actor: toEventActor(actor) })
   }
 }

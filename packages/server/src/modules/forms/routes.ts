@@ -249,7 +249,7 @@ const statusFilter = z.enum(FORM_STATUSES)
 
 export interface FormsRoutesDependencies extends CredentialDependencies {
   readonly service: FormsService
-  /** For the release of a submission the spam check held. */
+  /** For the release of a held submission. */
   readonly submissions: FormSubmitService
   /** For marking an accepted submission as spam. */
   readonly spamMarker: FormSpamMarker
@@ -538,6 +538,8 @@ export function formSubmissionResponse(submission: FormSubmissionView): Record<s
     partnership_id: submission.partnershipId,
     enquiry_id: submission.enquiryId,
     created_record_ids: submission.createdRecordIds,
+    held_at: submission.heldAt === null ? null : submission.heldAt.toISOString(),
+    marked_by: submission.markedBy,
     action_log: submission.actionLog.map((entry) => ({
       action: entry.action,
       status: entry.status,
@@ -783,9 +785,11 @@ export function mountFormsRoutes(router: Hono, dependencies: FormsRoutesDependen
   })
 
   /**
-   * Takes a submission the spam check held out of quarantine. The submit rules
-   * run on its stored answers, as if it had just arrived, and the answer is the
-   * submission with the records it now links. An action, not a PATCH of
+   * Takes a held submission out of quarantine: one the spam check caught, one
+   * from a blocked sender, or one a member marked. The submit rules run on its
+   * stored answers, as if it had just arrived, and the answer is the
+   * submission with the records it now links. For a marked one that is not an
+   * undo: new pipeline records are made and the emails go again. An action, not a PATCH of
    * `status`: the write is everything a submit does, not one column.
    */
   router.post('/forms/:id/submissions/:submissionId/release', async (context) => {
@@ -799,7 +803,8 @@ export function mountFormsRoutes(router: Hono, dependencies: FormsRoutesDependen
   })
 
   /**
-   * Marks an accepted submission as spam: the opposite of a release. The
+   * Marks an accepted submission as spam: the way into quarantine for a
+   * submission that was accepted. The
    * submission is held again with the reason `marked_by_member` and its links
    * are cleared. The body may name linked records to delete, each needing its
    * own delete scope, and may block the sender's address.

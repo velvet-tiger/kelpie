@@ -130,7 +130,9 @@ export function createFormsModule(migrationsDirectory: string): KelpieModule {
       const spamMarker = createFormSpamMarker({
         transaction: context.transaction,
         createId: context.createId,
+        now: context.now,
         recordActivity,
+        entitlements: context.entitlements,
       })
 
       context.schema(schema, migrationsDirectory)

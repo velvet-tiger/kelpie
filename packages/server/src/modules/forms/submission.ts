@@ -1478,7 +1478,7 @@ export function createFormSubmitService(dependencies: SubmissionDependencies): F
               submittedAt: dependencies.now(),
               ...outcome,
             })
-          : await repository.updateSubmission(tx, workspaceId, held.id, outcome)
+          : await repository.updateSubmission(tx, workspaceId, held.id, { ...outcome, heldAt: null })
 
       await dependencies.recordActivity(tx, workspaceId, FORM_ACTOR, {
         targetType: 'person',
@@ -1555,6 +1555,7 @@ export function createFormSubmitService(dependencies: SubmissionDependencies): F
       status: 'spam',
       spamReason: reason,
       submittedAt: now,
+      heldAt: now,
       createdRecordIds: [],
       actionLog: [],
     })

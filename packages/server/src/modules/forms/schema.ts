@@ -402,6 +402,13 @@ export const formFields = pgTable(
  * `created_record_ids` names the linked records this submission created, as
  * opposed to matched. Null on a row from before the column existed, which
  * means unknown. Empty on a held row.
+ *
+ * `held_at` is when the row was last put in quarantine: by the submit itself,
+ * or by a member marking it. Retention counts from it, so marking an old
+ * submission does not make it old spam. Null on an accepted row, and on a
+ * spam row from before the column existed, where retention falls back to
+ * `submitted_at`. `marked_by` is the user who marked it as spam, kept after a
+ * release as the record of who did; null for a workspace key.
  */
 export const formSubmissions = pgTable(
   'form_submissions',
@@ -429,6 +436,8 @@ export const formSubmissions = pgTable(
     }),
     enquiryId: text('enquiry_id').references(() => enquiries.id, { onDelete: 'set null' }),
     createdRecordIds: text('created_record_ids').array(),
+    heldAt: moment('held_at'),
+    markedBy: text('marked_by').references(() => users.id, { onDelete: 'set null' }),
     actionLog: jsonb('action_log')
       .$type<readonly FormSubmissionActionEntry[]>()
       .notNull()

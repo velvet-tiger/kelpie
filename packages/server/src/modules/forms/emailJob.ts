@@ -191,6 +191,12 @@ async function decideAndSend(
     return allSkipped(data.kinds, 'The form was deleted before the email was sent')
   }
 
+  // A member marked it as spam between the submit and this job. A release
+  // queues its own job, so nothing is lost by skipping this one.
+  if (submission.status === 'spam') {
+    return allSkipped(data.kinds, 'Marked as spam before the email was sent')
+  }
+
   const entitlement = await dependencies.entitlements.check(
     data.workspaceId,
     moduleCapabilityName('forms'),

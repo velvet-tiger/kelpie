@@ -112,7 +112,7 @@ async function loadListNames(
 }
 
 function submitResponse(outcome: SubmitOutcome): Record<string, unknown> {
-  // `status` stays off this response too: a submit the spam check held answers
+  // `status` stays off this response too: a held submit answers
   // exactly as an accepted one, so a bot cannot tell which it was.
   //
   // The upserted record ids stay off this response on purpose. The caller is an

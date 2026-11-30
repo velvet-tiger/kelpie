@@ -391,6 +391,253 @@ describe.skipIf(connectionString === undefined)('marking a form submission as sp
     expect(released.action_log).toEqual([expect.objectContaining({ action: 'create_deal', status: 'ok' })])
   })
 
+  it('records when and by whom it was marked, and a release clears when', async () => {
+    const form = await createForm()
+    const submission = await submitted(form, answersFor(form))
+    const marked = formSubmissionMarkedSpamSchema.parse(await (await markSpam(form, submission)).json())
+
+    expect(marked.submission.heldAt).toEqual(new Date(current))
+    expect(marked.submission.markedBy).toEqual(expect.any(String))
+
+    const release = await client.send('POST', markSpamPath(form, submission).replace(/mark-spam$/u, 'release'), {
+      cookie: acme.cookie,
+    })
+
+    expect(readRecord(await release.json())).toMatchObject({
+      held_at: null,
+      marked_by: marked.submission.markedBy,
+    })
+  })
+
+  it('keeps a marked submission for the full retention from when it was marked', async () => {
+    const day = 24 * 60 * 60 * 1000
+    const form = await createForm()
+    const old = await submitted(form, answersFor(form))
+
+    await client.send('POST', '/v1/form-blocked-senders', {
+      body: { email: 'bot@example.com' },
+      cookie: acme.cookie,
+    })
+
+    // Arrived 45 days ago. Moving the row back rather than the clock forward
+    // keeps the owner's session alive for the mark.
+    await harness.services.db
+      .update(formSubmissions)
+      .set({ submittedAt: new Date(current - 45 * day) })
+      .where(eq(formSubmissions.id, readString(old, 'id')))
+
+    expect((await markSpam(form, old)).status).toBe(200)
+
+    // A held submit runs the retention sweep. The marked row arrived 46 days
+    // ago but was held one day ago, so it stays.
+    current += day
+    await submit(form, { answers: answersFor(form, 'bot@example.com') })
+
+    const kept = await harness.services.db
+      .select()
+      .from(formSubmissions)
+      .where(eq(formSubmissions.id, readString(old, 'id')))
+
+    expect(kept).toHaveLength(1)
+
+    // Held 32 days ago now: the next sweep takes it.
+    current += 31 * day
+    await submit(form, { answers: answersFor(form, 'bot@example.com') })
+
+    const gone = await harness.services.db
+      .select()
+      .from(formSubmissions)
+      .where(eq(formSubmissions.id, readString(old, 'id')))
+
+    expect(gone).toHaveLength(0)
+  })
+
+  it('removes the attach links the submission made, so the person it created can go', async () => {
+    const stages = await client.send('GET', '/v1/pipeline_stages?kind=opportunity', { cookie: acme.cookie })
+    const stageId = readString(readList(await stages.json())[0], 'id')
+    const opportunity = await client.send('POST', '/v1/opportunities', {
+      body: { name: 'Q4 accelerator', kind: 'Accelerator', stage_id: stageId },
+      cookie: acme.cookie,
+    })
+    const opportunityId = readString(await opportunity.json(), 'id')
+    const form = await createForm({
+      create_deal: false,
+      attach_targets: [{ target_type: 'opportunity', target_id: opportunityId }],
+    })
+    const submission = await submitted(form, answersFor(form))
+
+    expect(submission.action_log).toEqual([
+      { action: `attach:opportunity:${opportunityId}`, status: 'ok', detail: 'linked' },
+    ])
+
+    const response = await markSpam(form, submission, { delete_record_ids: [submission.person_id] })
+
+    expect(response.status).toBe(200)
+    expect(await count(people)).toBe(0)
+
+    const after = await client.send('GET', `/v1/opportunities/${opportunityId}`, { cookie: acme.cookie })
+
+    expect(after.status).toBe(200)
+    expect(readRecord(await after.json()).person_ids).toEqual([])
+  })
+
+  it('refuses to delete a created company while its deal is kept, and writes nothing', async () => {
+    const form = await createForm()
+    const submission = await submitted(form, answersFor(form))
+
+    expect(submission.created_record_ids).toContain(submission.company_id)
+
+    const response = await markSpam(form, submission, {
+      delete_record_ids: [submission.company_id],
+      block_sender: true,
+    })
+
+    expect(response.status).toBe(409)
+    expect(await count(companies)).toBe(1)
+    expect(await count(positions)).toBe(1)
+    expect(await harness.services.db.select().from(formBlockedSenders)).toHaveLength(0)
+    expect(await read(form, readString(submission, 'id'))).toMatchObject({
+      status: 'accepted',
+      company_id: submission.company_id,
+    })
+  })
+
+  it('refuses a record whose module the workspace switched off, and writes nothing', async () => {
+    const form = await createForm()
+    const submission = await submitted(form, answersFor(form))
+    const off = await client.send('PATCH', `/v1/workspaces/${acme.workspaceId}/modules/deals`, {
+      body: { enabled: false },
+      cookie: acme.cookie,
+    })
+
+    expect(off.status).toBe(200)
+
+    const response = await markSpam(form, submission, { delete_record_ids: [submission.deal_id] })
+    const error = readRecord(readRecord(await response.json()).error)
+
+    expect(response.status).toBe(403)
+    expect(error.code).toBe('entitlement_required')
+    expect(await count(deals)).toBe(1)
+    expect(await read(form, readString(submission, 'id'))).toMatchObject({ status: 'accepted' })
+
+    // The records of modules that are on can still go.
+    expect((await markSpam(form, submission, { delete_record_ids: [submission.position_id] })).status).toBe(200)
+  })
+
+  it('releases a marked submission whose records were kept: they stay unlinked and new ones are made', async () => {
+    const form = await createForm()
+    const submission = await submitted(form, answersFor(form))
+
+    await markSpam(form, submission)
+
+    const response = await client.send('POST', markSpamPath(form, submission).replace(/mark-spam$/u, 'release'), {
+      cookie: acme.cookie,
+    })
+    const released = readRecord(await response.json())
+
+    expect(response.status).toBe(200)
+    // The kept person, company and position are matched again; the deal is new.
+    expect(released).toMatchObject({
+      status: 'accepted',
+      person_id: submission.person_id,
+      company_id: submission.company_id,
+      position_id: submission.position_id,
+    })
+    expect(released.deal_id).not.toBe(submission.deal_id)
+    expect(released.created_record_ids).toEqual([released.deal_id])
+    expect(await count(deals)).toBe(2)
+  })
+
+  it('skips a queued email when the submission is marked as spam before it runs', async () => {
+    const form = await createForm({
+      notify_email: true,
+      notify_recipients: [{ kind: 'address', address: 'sales@example.com' }],
+    })
+    const submission = await submitted(form, answersFor(form))
+
+    await markSpam(form, submission)
+    await harness.runQueuedJobs()
+
+    expect(harness.services.sentEmails.filter((message) => message.to === 'sales@example.com')).toEqual([])
+    expect((await read(form, readString(submission, 'id'))).action_log).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ status: 'skipped', detail: 'Marked as spam before the email was sent' }),
+      ]),
+    )
+  })
+
+  describe('over MCP', () => {
+    async function callTool(
+      bearer: string,
+      name: string,
+      args: Record<string, unknown>,
+    ): Promise<{ readonly isError: boolean; readonly payload: Record<string, unknown> }> {
+      const response = await harness.app.request('/mcp', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Accept: 'application/json, text/event-stream',
+          Authorization: `Bearer ${bearer}`,
+        },
+        body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
+      })
+      const result = readRecord(readRecord(await response.json()).result)
+      const [content] = Array.isArray(result.content) ? result.content : []
+      const text = readString(content, 'text')
+
+      return { isError: result.isError === true, payload: readRecord(JSON.parse(text)) }
+    }
+
+    it('marks a submission as spam with the same answer as REST', async () => {
+      const form = await createForm()
+      const submission = await submitted(form, answersFor(form))
+      const bearer = await key(['forms:write', 'deals:delete'])
+      const result = await callTool(bearer, 'form_submissions_mark_spam', {
+        form_id: form.id,
+        submission_id: submission.id,
+        delete_record_ids: [submission.deal_id],
+        block_sender: true,
+      })
+
+      expect(result.isError).toBe(false)
+
+      const parsed = formSubmissionMarkedSpamSchema.parse(result.payload)
+
+      expect(parsed.submission.status).toBe('spam')
+      expect(parsed.deletedRecordIds).toEqual([submission.deal_id])
+      expect(parsed.blockedSender?.email).toBe('alex@example.com')
+
+      // The delete scope is still checked for a record type the key lacks.
+      const second = await submitted(form, answersFor(form, 'sam@example.com'))
+      const refused = await callTool(bearer, 'form_submissions_mark_spam', {
+        form_id: form.id,
+        submission_id: second.id,
+        delete_record_ids: [second.person_id],
+      })
+
+      expect(refused.isError).toBe(true)
+      expect(await read(form, readString(second, 'id'))).toMatchObject({ status: 'accepted' })
+    })
+
+    it('lists, adds and removes blocked senders, saying whether an add was new', async () => {
+      const bearer = await key(['forms:write'])
+      const first = await callTool(bearer, 'form_blocked_senders_create', { email: 'Spam@Example.com' })
+      const again = await callTool(bearer, 'form_blocked_senders_create', { email: 'spam@example.com' })
+
+      expect(first.payload).toMatchObject({ email: 'spam@example.com', created: true })
+      expect(again.payload).toMatchObject({ id: first.payload.id, created: false })
+
+      const listed = await callTool(bearer, 'form_blocked_senders_list', {})
+
+      expect(readList(listed.payload).map((row) => row.email)).toEqual(['spam@example.com'])
+
+      const removed = await callTool(bearer, 'form_blocked_senders_delete', { id: first.payload.id })
+
+      expect(removed.payload).toEqual({ id: first.payload.id, deleted: true })
+      expect(await harness.services.db.select().from(formBlockedSenders)).toHaveLength(0)
+    })
+  })
+
   describe('blocking the sender', () => {
     it('adds the normalised email answer to the block list', async () => {
       const form = await createForm()

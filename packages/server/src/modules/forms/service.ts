@@ -191,7 +191,7 @@ export interface FormsService {
   /** Replaces the slug with a new random one. Every existing embed stops working. */
   regenerateSlug(actor: Actor, id: string): Promise<FormView>
   remove(actor: Actor, id: string): Promise<void>
-  /** One status at a time: what arrived (`accepted`), or what the spam check held (`spam`). */
+  /** One status at a time: what arrived (`accepted`), or what is held as spam (`spam`). */
   listSubmissions(
     actor: Actor,
     formId: string,

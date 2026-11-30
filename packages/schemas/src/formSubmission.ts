@@ -2,7 +2,7 @@ import { z } from 'zod'
 
 import { FORM_ACTION_STATUSES, FORM_SPAM_REASONS, FORM_SUBMISSION_STATUSES } from './values.ts'
 import type { FormActionStatus, FormSpamReason, FormSubmissionStatus } from './values.ts'
-import { definedFields, idSchema, timestampSchema } from './wire.ts'
+import { definedFields, idSchema, nullableTimestampSchema, timestampSchema } from './wire.ts'
 
 /**
  * The record types a submission can name through its FK columns. Used by
@@ -89,6 +89,17 @@ export interface FormSubmission {
    */
   readonly createdRecordIds: readonly string[] | null
   /**
+   * When the submission was last held: by the submit, or by a member marking
+   * it. Null once released, and on a submission held before this was
+   * recorded. A held submission is deleted 30 days after it.
+   */
+  readonly heldAt: Date | null
+  /**
+   * The user who marked it as spam. Kept after a release. Null when no member
+   * marked it, or a workspace key did, or that user's account was deleted.
+   */
+  readonly markedBy: string | null
+  /**
    * Per-action outcome from the post-submit runner, in the order attempted.
    * Only actions the form was configured to run appear; a form with no
    * post-actions has an empty log.
@@ -127,6 +138,8 @@ export const formSubmissionSchema: z.ZodType<FormSubmission, unknown> = z
     partnership_id: idSchema.nullable(),
     enquiry_id: idSchema.nullable(),
     created_record_ids: z.array(idSchema).nullable(),
+    held_at: nullableTimestampSchema,
+    marked_by: idSchema.nullable(),
     action_log: z.array(actionEntrySchema),
     created_at: timestampSchema,
   })
@@ -146,6 +159,8 @@ export const formSubmissionSchema: z.ZodType<FormSubmission, unknown> = z
       partnershipId: wire.partnership_id,
       enquiryId: wire.enquiry_id,
       createdRecordIds: wire.created_record_ids,
+      heldAt: wire.held_at,
+      markedBy: wire.marked_by,
       actionLog: wire.action_log,
       createdAt: wire.created_at,
     }),

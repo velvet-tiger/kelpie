@@ -52,7 +52,10 @@ const submissionListArgs = z.strictObject({
   status: z
     .enum(FORM_SUBMISSION_STATUSES)
     .default('accepted')
-    .describe('accepted: what arrived. spam: what the spam check held. Default accepted.'),
+    .describe(
+      'accepted: what arrived. spam: what is held: caught by the spam check, sent from ' +
+        'a blocked address, or marked as spam by a member. Default accepted.',
+    ),
 })
 
 /** The services the forms tools call, the same ones the routes call. */
@@ -99,7 +102,7 @@ export function registerFormsTools(
     name: 'form_submissions_list',
     description:
       'List what people submitted through one form, newest first. Cursor paged. ' +
-      'Submissions the spam check held are a separate list: pass status "spam". ' +
+      'Submissions held as spam are a separate list: pass status "spam". ' +
       'Mirrors GET /v1/forms/{id}/submissions.',
     scope: 'forms:read',
     inputSchema: submissionListArgs,
@@ -113,9 +116,12 @@ export function registerFormsTools(
   mcp.tool({
     name: 'form_submissions_release',
     description:
-      'Release a submission the spam check held. The submit rules run on its stored ' +
+      'Release a submission held as spam. The submit rules run on its stored ' +
       'answers: it upserts the person, the company and the position, runs the form\'s ' +
-      'actions and sends its emails, as if the submission had just arrived. ' +
+      'actions and sends its emails, as if the submission had just arrived. For a ' +
+      'submission a member marked as spam this is not an undo: it creates new pipeline ' +
+      'records and sends the emails again, and records kept when it was marked stay ' +
+      'unlinked. ' +
       'Mirrors POST /v1/forms/{id}/submissions/{submission_id}/release.',
     scope: 'forms:write',
     inputSchema: z.strictObject({
@@ -167,12 +173,17 @@ export function registerFormsTools(
     name: 'form_blocked_senders_create',
     description:
       'Block an email address from every form of the workspace. Later submits from it ' +
-      'are held as spam. An address that is already blocked gives the existing entry. ' +
+      'are held as spam. An address that is already blocked gives the existing entry, ' +
+      'with created false. ' +
       'Mirrors POST /v1/form-blocked-senders.',
     scope: 'forms:write',
     inputSchema: blockedSenderBody,
-    invoke: async (args, actor) =>
-      blockedSenderResponse((await blockedSenders.create(actor, args.email)).blockedSender),
+    invoke: async (args, actor) => {
+      const added = await blockedSenders.create(actor, args.email)
+
+      // REST says this with 201 or 200. A tool has no status, so it says it here.
+      return { ...blockedSenderResponse(added.blockedSender), created: added.created }
+    },
   })
 
   mcp.tool({
