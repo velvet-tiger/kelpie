@@ -1,3 +1,4 @@
+import { SERVER_VERSION } from '../../version.ts'
 import type { McpServerInfo } from './protocol.ts'
 
 /**
@@ -12,14 +13,13 @@ import type { McpServerInfo } from './protocol.ts'
 export { MCP_ROUTE_PREFIX, isMcpPath } from './paths.ts'
 
 /**
- * `version` is the `@kelpie/server` package version. Both sit at `0.0.0` until
- * there is a release process to move them; a client shows this string when it
- * lists the connection, so it is worth keeping honest rather than inventing one.
+ * `version` is the `@kelpie/server` package version, read from its
+ * `package.json`. A client shows this string when it lists the connection.
  */
 export const MCP_SERVER_INFO: McpServerInfo = {
   name: 'kelpie',
   title: 'Kelpie',
-  version: '0.0.0',
+  version: SERVER_VERSION,
 }
 
 /**

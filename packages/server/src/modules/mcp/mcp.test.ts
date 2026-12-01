@@ -9,6 +9,7 @@ import { connectTestDatabase, testDatabaseUrl } from '../../testing/database.ts'
 import type { TestDatabase } from '../../testing/database.ts'
 import { TEST_APP_BASE_URL, TEST_ENVIRONMENT } from '../../testing/environment.ts'
 import { createTestServices } from '../../testing/services.ts'
+import serverPackage from '../../../package.json' with { type: 'json' }
 import { coreModules } from '../core.ts'
 import { LATEST_LEGACY_PROTOCOL_VERSION, LATEST_PROTOCOL_VERSION } from './protocol.ts'
 
@@ -144,6 +145,7 @@ describe.skipIf(connectionString === undefined)('mcp', () => {
       expect(result.protocolVersion).toBe('2025-03-26')
       expect(result.capabilities).toEqual({ tools: { listChanged: false } })
       expect(readRecord(result.serverInfo).name).toBe('kelpie')
+      expect(readRecord(result.serverInfo).version).toBe(serverPackage.version)
       expect(String(result.instructions)).toContain('snake_case')
     })
 
