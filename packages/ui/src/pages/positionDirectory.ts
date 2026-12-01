@@ -25,6 +25,8 @@ export interface PeopleDirectory {
   /** The first title a person holds, matching the mockup's primary position. */
   titleFor(personId: string): string | undefined
   companyNamesFor(personId: string): readonly string[]
+  /** The same companies as `companyNamesFor`, with ids, for cells that link to them. */
+  companiesFor(personId: string): readonly { readonly id: string; readonly name: string }[]
   readonly isLoading: boolean
   /**
    * False when these people hold more positions than one page could return.
@@ -57,12 +59,22 @@ export function usePeopleDirectory(personIds: readonly string[]): PeopleDirector
     return grouped
   }, [positions.records])
 
+  // Two positions at one company (a promotion kept as history, say) name the
+  // company once.
+  function companiesFor(personId: string): { readonly id: string; readonly name: string }[] {
+    const companyIds = new Set((byPerson.get(personId) ?? []).map((held) => held.companyId))
+
+    return [...companyIds].flatMap((companyId) => {
+      const name = companyNameById.get(companyId)
+
+      return name === undefined ? [] : [{ id: companyId, name }]
+    })
+  }
+
   return {
     titleFor: (personId) => byPerson.get(personId)?.[0]?.title,
-    companyNamesFor: (personId) =>
-      (byPerson.get(personId) ?? [])
-        .map((held) => companyNameById.get(held.companyId))
-        .filter((name): name is string => name !== undefined),
+    companyNamesFor: (personId) => companiesFor(personId).map((company) => company.name),
+    companiesFor,
     isLoading: positions.isLoading || companies.isLoading,
     isComplete: !positions.hasNext && !companies.hasNext,
   }

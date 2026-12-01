@@ -10,6 +10,7 @@ import { useCreateRaise, useRaises, useUpdateRaise } from '../api/resources/rais
 import { useTimezone } from '../api/resources/account.ts'
 import { AddCompanyRecordPanel } from '../components/AddRecordPanel.tsx'
 import type { AddRecordValues } from '../components/AddRecordPanel.tsx'
+import { CompanyLink, RecordLink } from '../components/CellLinks.tsx'
 import { Chip } from '../components/Chip.tsx'
 import type { ChipTone } from '../components/Chip.tsx'
 import { ColumnPicker } from '../components/ColumnPicker.tsx'
@@ -151,13 +152,19 @@ export function FundraisingPage(): React.JSX.Element {
       key: 'name',
       header: 'Raise',
       sortKey: 'name',
-      render: (raise) => <span className="font-medium text-ink">{raise.name}</span>,
+      render: (raise) => (
+        <RecordLink to={`/fundraising/${raise.id}`} className="font-medium text-ink">
+          {raise.name}
+        </RecordLink>
+      ),
     },
     {
       key: 'company',
       header: 'Firm',
       getSortValue: (raise) => companyNameById.get(raise.companyId) ?? null,
-      render: (raise) => companyNameById.get(raise.companyId) ?? '—',
+      render: (raise) => (
+        <CompanyLink id={raise.companyId} name={companyNameById.get(raise.companyId)} />
+      ),
     },
     {
       key: 'stage',

@@ -9,6 +9,7 @@ import { Link, useNavigate } from 'react-router'
 
 import { useTimezone } from '../api/resources/account.ts'
 import { useCreateEvent, useEvents } from '../api/resources/events.ts'
+import { RecordLink } from '../components/CellLinks.tsx'
 import { Chip } from '../components/Chip.tsx'
 import type { ChipTone } from '../components/Chip.tsx'
 import { ColumnPicker } from '../components/ColumnPicker.tsx'
@@ -113,7 +114,11 @@ export function EventsPage(): React.JSX.Element {
       key: 'name',
       header: 'Event',
       sortKey: 'name',
-      render: (record) => <span className="font-medium text-ink">{record.name}</span>,
+      render: (record) => (
+        <RecordLink to={`/events/${record.id}`} className="font-medium text-ink">
+          {record.name}
+        </RecordLink>
+      ),
     },
     {
       key: 'starts',

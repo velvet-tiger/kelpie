@@ -8,6 +8,7 @@ import { useCreatePerson, usePeople } from '../api/resources/people.ts'
 import { AddRecordPanel } from '../components/AddRecordPanel.tsx'
 import type { AddRecordValues } from '../components/AddRecordPanel.tsx'
 import { useAiDrawer } from '../components/aiDrawerState.ts'
+import { CompanyLinks, EmailLink, PhoneLinks, RecordLink } from '../components/CellLinks.tsx'
 import { Chip } from '../components/Chip.tsx'
 import { SocialNetworkIcon } from '../components/SocialNetworkIcon.tsx'
 import { ColumnPicker } from '../components/ColumnPicker.tsx'
@@ -81,7 +82,11 @@ export function PeoplePage(): React.JSX.Element {
       key: 'name',
       header: 'Name',
       sortKey: 'name',
-      render: (person) => <span className="font-medium text-ink">{person.name}</span>,
+      render: (person) => (
+        <RecordLink to={`/people/${person.id}`} className="font-medium text-ink">
+          {person.name}
+        </RecordLink>
+      ),
     },
     // Hidden by default, and sorted page-locally rather than by the server: the
     // parts are nullable, and `?sort=` is keyset paged, which cannot seek past a
@@ -105,31 +110,19 @@ export function PeoplePage(): React.JSX.Element {
       key: 'company',
       header: 'Company',
       getSortValue: (person) => directory.companyNamesFor(person.id).join(', ') || null,
-      render: (person) => {
-        const names = directory.companyNamesFor(person.id)
-
-        return names.length > 0 ? names.join(', ') : '—'
-      },
+      render: (person) => <CompanyLinks companies={directory.companiesFor(person.id)} />,
     },
     {
       key: 'email',
       header: 'Email',
       getSortValue: (person) => person.email,
-      render: (person) =>
-        person.email === null ? (
-          '—'
-        ) : (
-          <span className="font-mono text-[12px] text-ink-muted">{person.email}</span>
-        ),
+      render: (person) => <EmailLink email={person.email} />,
     },
     {
       key: 'phones',
       header: 'Phones',
       getSortValue: (person) => person.phones.join(', ') || null,
-      render: (person) =>
-        person.phones.length === 0 ? '—' : (
-          <span className="font-mono text-[12px] text-ink-muted">{person.phones.join(', ')}</span>
-        ),
+      render: (person) => <PhoneLinks phones={person.phones} />,
     },
     {
       key: 'socials',

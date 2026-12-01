@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router'
 
 import { useTimezone } from '../api/resources/account.ts'
 import { useCreateRole, useRoles } from '../api/resources/roles.ts'
+import { RecordLink } from '../components/CellLinks.tsx'
 import { Chip } from '../components/Chip.tsx'
 import { ColumnPicker } from '../components/ColumnPicker.tsx'
 import { DataTable } from '../components/DataTable.tsx'
@@ -67,7 +68,11 @@ export function HiringPage(): React.JSX.Element {
       key: 'title',
       header: 'Role',
       sortKey: 'title',
-      render: (role) => <span className="font-medium text-ink">{role.title}</span>,
+      render: (role) => (
+        <RecordLink to={`/hiring/${role.id}`} className="font-medium text-ink">
+          {role.title}
+        </RecordLink>
+      ),
     },
     {
       key: 'status',

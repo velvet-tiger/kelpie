@@ -10,6 +10,7 @@ import { MAX_PAGE_SIZE, usePlanItems } from '../api/resources/planItems.ts'
 import { useTimezone } from '../api/resources/account.ts'
 import { AddCompanyRecordPanel } from '../components/AddRecordPanel.tsx'
 import type { AddRecordValues } from '../components/AddRecordPanel.tsx'
+import { CompanyLink, RecordLink } from '../components/CellLinks.tsx'
 import { Chip } from '../components/Chip.tsx'
 import type { ChipTone } from '../components/Chip.tsx'
 import { ColumnPicker } from '../components/ColumnPicker.tsx'
@@ -150,13 +151,19 @@ export function DealsPage(): React.JSX.Element {
       key: 'name',
       header: 'Deal',
       sortKey: 'name',
-      render: (deal) => <span className="font-medium text-ink">{deal.name}</span>,
+      render: (deal) => (
+        <RecordLink to={`/deals/${deal.id}`} className="font-medium text-ink">
+          {deal.name}
+        </RecordLink>
+      ),
     },
     {
       key: 'company',
       header: 'Company',
       getSortValue: (deal) => companyNameById.get(deal.companyId) ?? null,
-      render: (deal) => companyNameById.get(deal.companyId) ?? '—',
+      render: (deal) => (
+        <CompanyLink id={deal.companyId} name={companyNameById.get(deal.companyId)} />
+      ),
     },
     {
       key: 'stage',

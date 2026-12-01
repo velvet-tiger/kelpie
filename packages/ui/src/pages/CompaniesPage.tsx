@@ -5,6 +5,7 @@ import { useNavigate } from 'react-router'
 
 import { useTimezone } from '../api/resources/account.ts'
 import { useCompanies, useCreateCompany } from '../api/resources/companies.ts'
+import { RecordLink, WebsiteLink } from '../components/CellLinks.tsx'
 import { AddRecordPanel } from '../components/AddRecordPanel.tsx'
 import type { AddRecordValues } from '../components/AddRecordPanel.tsx'
 import { Chip } from '../components/Chip.tsx'
@@ -67,15 +68,17 @@ export function CompaniesPage(): React.JSX.Element {
       key: 'name',
       header: 'Name',
       sortKey: 'name',
-      render: (company) => <span className="font-medium">{company.name}</span>,
+      render: (company) => (
+        <RecordLink to={`/companies/${company.id}`} className="font-medium">
+          {company.name}
+        </RecordLink>
+      ),
     },
     {
       key: 'domain',
       header: 'Domain',
       getSortValue: (company) => company.domain,
-      render: (company) => (
-        <span className="font-mono text-[12px] text-ink-muted">{company.domain ?? '—'}</span>
-      ),
+      render: (company) => <WebsiteLink domain={company.domain} />,
     },
     {
       key: 'industry',

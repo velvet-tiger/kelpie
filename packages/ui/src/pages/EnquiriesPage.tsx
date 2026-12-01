@@ -14,6 +14,7 @@ import { MAX_PAGE_SIZE, usePlanItems } from '../api/resources/planItems.ts'
 import { useTimezone } from '../api/resources/account.ts'
 import { AddRecordPanel } from '../components/AddRecordPanel.tsx'
 import type { AddRecordValues } from '../components/AddRecordPanel.tsx'
+import { CompanyLink, RecordLink } from '../components/CellLinks.tsx'
 import { Chip } from '../components/Chip.tsx'
 import type { ChipTone } from '../components/Chip.tsx'
 import { ColumnPicker } from '../components/ColumnPicker.tsx'
@@ -140,7 +141,11 @@ export function EnquiriesPage(): React.JSX.Element {
       key: 'name',
       header: 'Enquiry',
       sortKey: 'name',
-      render: (enquiry) => <span className="font-medium text-ink">{enquiry.name}</span>,
+      render: (enquiry) => (
+        <RecordLink to={`/enquiries/${enquiry.id}`} className="font-medium text-ink">
+          {enquiry.name}
+        </RecordLink>
+      ),
     },
     {
       key: 'source',
@@ -153,10 +158,12 @@ export function EnquiriesPage(): React.JSX.Element {
       header: 'Company',
       getSortValue: (enquiry) =>
         enquiry.companyId === null ? null : (companyNameById.get(enquiry.companyId) ?? null),
-      render: (enquiry) =>
-        enquiry.companyId === null
-          ? '—'
-          : (companyNameById.get(enquiry.companyId) ?? '—'),
+      render: (enquiry) => (
+        <CompanyLink
+          id={enquiry.companyId}
+          name={enquiry.companyId === null ? undefined : companyNameById.get(enquiry.companyId)}
+        />
+      ),
     },
     {
       key: 'stage',

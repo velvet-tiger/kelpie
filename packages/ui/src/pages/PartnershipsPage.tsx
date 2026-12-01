@@ -14,6 +14,7 @@ import { MAX_PAGE_SIZE, usePlanItems } from '../api/resources/planItems.ts'
 import { useTimezone } from '../api/resources/account.ts'
 import { AddCompanyRecordPanel } from '../components/AddRecordPanel.tsx'
 import type { AddRecordValues } from '../components/AddRecordPanel.tsx'
+import { CompanyLink, RecordLink } from '../components/CellLinks.tsx'
 import { Chip } from '../components/Chip.tsx'
 import type { ChipTone } from '../components/Chip.tsx'
 import { ColumnPicker } from '../components/ColumnPicker.tsx'
@@ -152,13 +153,19 @@ export function PartnershipsPage(): React.JSX.Element {
       key: 'name',
       header: 'Partnership',
       sortKey: 'name',
-      render: (partnership) => <span className="font-medium text-ink">{partnership.name}</span>,
+      render: (partnership) => (
+        <RecordLink to={`/partnerships/${partnership.id}`} className="font-medium text-ink">
+          {partnership.name}
+        </RecordLink>
+      ),
     },
     {
       key: 'company',
       header: 'Company',
       getSortValue: (partnership) => companyNameById.get(partnership.companyId) ?? null,
-      render: (partnership) => companyNameById.get(partnership.companyId) ?? '—',
+      render: (partnership) => (
+        <CompanyLink id={partnership.companyId} name={companyNameById.get(partnership.companyId)} />
+      ),
     },
     {
       key: 'stage',

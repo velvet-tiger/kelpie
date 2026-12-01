@@ -9,6 +9,7 @@ import { useNavigate } from 'react-router'
 
 import { useTimezone } from '../api/resources/account.ts'
 import { useCreateList, useLists } from '../api/resources/lists.ts'
+import { RecordLink } from '../components/CellLinks.tsx'
 import { Chip } from '../components/Chip.tsx'
 import { ColumnPicker } from '../components/ColumnPicker.tsx'
 import { DataTable } from '../components/DataTable.tsx'
@@ -49,7 +50,11 @@ export function ListsPage(): React.JSX.Element {
       key: 'name',
       header: 'Name',
       sortKey: 'name',
-      render: (list) => <span className="font-medium text-ink">{list.name}</span>,
+      render: (list) => (
+        <RecordLink to={`/lists/${list.id}`} className="font-medium text-ink">
+          {list.name}
+        </RecordLink>
+      ),
     },
     {
       key: 'type',

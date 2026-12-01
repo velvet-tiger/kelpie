@@ -14,6 +14,7 @@ import { MAX_PAGE_SIZE, usePlanItems } from '../api/resources/planItems.ts'
 import { useTimezone } from '../api/resources/account.ts'
 import { AddRecordPanel } from '../components/AddRecordPanel.tsx'
 import type { AddRecordValues } from '../components/AddRecordPanel.tsx'
+import { CompanyLink, RecordLink } from '../components/CellLinks.tsx'
 import { Chip } from '../components/Chip.tsx'
 import type { ChipTone } from '../components/Chip.tsx'
 import { ColumnPicker } from '../components/ColumnPicker.tsx'
@@ -146,7 +147,11 @@ export function OpportunitiesPage(): React.JSX.Element {
       key: 'name',
       header: 'Opportunity',
       sortKey: 'name',
-      render: (opportunity) => <span className="font-medium text-ink">{opportunity.name}</span>,
+      render: (opportunity) => (
+        <RecordLink to={`/opportunities/${opportunity.id}`} className="font-medium text-ink">
+          {opportunity.name}
+        </RecordLink>
+      ),
     },
     {
       key: 'kind',
@@ -159,10 +164,12 @@ export function OpportunitiesPage(): React.JSX.Element {
       header: 'Company',
       getSortValue: (opportunity) =>
         opportunity.companyId === null ? null : (companyNameById.get(opportunity.companyId) ?? null),
-      render: (opportunity) =>
-        opportunity.companyId === null
-          ? '—'
-          : (companyNameById.get(opportunity.companyId) ?? '—'),
+      render: (opportunity) => (
+        <CompanyLink
+          id={opportunity.companyId}
+          name={opportunity.companyId === null ? undefined : companyNameById.get(opportunity.companyId)}
+        />
+      ),
     },
     {
       key: 'stage',

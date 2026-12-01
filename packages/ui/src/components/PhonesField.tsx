@@ -1,12 +1,10 @@
 import { useEffect, useRef, useState } from 'react'
 
+import { telHref } from '../lib/contactLinks.ts'
+
 export interface PhonesFieldProps {
   readonly value: readonly string[]
   readonly onChange: (phones: readonly string[]) => void
-}
-
-function telHref(phone: string): string {
-  return `tel:${phone.replace(/[^\d+]/gu, '')}`
 }
 
 /** Add, edit, and remove phone numbers. Clearing one to empty removes it. */
