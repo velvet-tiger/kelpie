@@ -1,7 +1,7 @@
 import type { BulkActionCatalogEntry } from '@kelpie/schemas'
 import { describe, expect, it } from 'vitest'
 
-import { initialParamValues, paramFieldsFor, paramsFromValues, takesNoParams } from './bulkActionParams.ts'
+import { initialParamValues, paramFieldsFor, paramsFromValues } from './bulkActionParams.ts'
 
 function entry(properties: Record<string, unknown>, required: readonly string[]): BulkActionCatalogEntry {
   return {
@@ -48,8 +48,17 @@ describe('paramFieldsFor', () => {
     })
   })
 
-  it('refuses a param it has no picker for, and a stage on a type with no pipeline', () => {
-    expect(paramFieldsFor(entry({ audience_id: { type: 'string' } }, ['audience_id']), 'person')).toBeUndefined()
+  it('draws an unknown simple param from its schema, and refuses one no input fits', () => {
+    expect(paramFieldsFor(entry({ audience_id: { type: 'string' } }, ['audience_id']), 'person')).toEqual([
+      { name: 'audience_id', label: 'Audience id', kind: 'text', nullable: false },
+    ])
+    expect(paramFieldsFor(entry({ limit: { type: 'number' } }, []), 'person')).toEqual([
+      { name: 'limit', label: 'Limit', kind: 'number', integer: false, nullable: false, optional: true },
+    ])
+    expect(paramFieldsFor(entry({ mapping: { type: 'object' } }, ['mapping']), 'person')).toBeUndefined()
+    expect(
+      paramFieldsFor(entry({ ids: { type: 'array', items: { type: 'string' } } }, ['ids']), 'person'),
+    ).toBeUndefined()
     expect(paramFieldsFor(entry({ stage_id: { type: 'string' } }, ['stage_id']), 'person')).toBeUndefined()
   })
 })
@@ -64,9 +73,13 @@ describe('paramsFromValues', () => {
   })
 })
 
-describe('takesNoParams', () => {
-  it('is true only for an action with nothing required', () => {
-    expect(takesNoParams(entry({}, []))).toBe(true)
-    expect(takesNoParams(entry({ expected_close: NULLABLE_DATE }, ['expected_close']))).toBe(false)
+describe('paramsFromValues for schema-drawn fields', () => {
+  const fields =
+    paramFieldsFor(entry({ priority: { type: 'integer' }, note: { type: 'string' } }, ['priority']), 'person') ?? []
+
+  it('sends a number, refuses a fraction for an integer, and leaves an empty optional field out', () => {
+    expect(paramsFromValues(fields, { priority: '2', note: '' })).toEqual({ priority: 2 })
+    expect(paramsFromValues(fields, { priority: '2.5', note: '' })).toBeUndefined()
+    expect(paramsFromValues(fields, { priority: '1', note: ' hi ' })).toEqual({ priority: 1, note: 'hi' })
   })
 })

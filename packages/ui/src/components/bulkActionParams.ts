@@ -12,17 +12,18 @@ import { labelize } from '../pages/fields.ts'
 /**
  * How the form for a bulk action's params is drawn.
  *
- * The catalog gives each action's params as JSON Schema. The form is built
- * from a small table keyed by param name rather than by a general JSON Schema
- * renderer: the params come from the record types' own update bodies, so a
- * name such as `owner_id` or `stage_id` already says which of the app's
- * pickers it needs, and a picker is what a person expects, not a raw text box
- * for an id. The schema still decides the details the table cannot know: the
- * values of an enum, and whether a field may be cleared.
+ * The catalog gives each action's params as JSON Schema. Core's own params
+ * are drawn from a small table keyed by param name: a name such as
+ * `owner_id` or `stage_id` already says which of the app's pickers it needs,
+ * and a picker is what a person expects, not a raw text box for an id. The
+ * schema still decides what the table cannot know: the values of an enum,
+ * and whether a field may be cleared.
  *
- * A param the table does not know, or whose schema does not have the shape
- * its kind needs, makes the whole action unrenderable. The menu leaves such an
- * action out rather than showing a form that cannot be filled in.
+ * A param the table does not know, such as one a module's action adds, is
+ * drawn from its schema alone: a string, an enum, a boolean, a number, or a
+ * date by `format`. An action is left out of the menu only when one of its
+ * params is a shape none of these fit, such as an object, an array other
+ * than core's tags, or a known param whose schema has the wrong shape.
  */
 
 type ParamKind = 'tags' | 'member' | 'stage' | 'list' | 'date' | 'text' | 'enum' | 'boolean'
@@ -73,6 +74,8 @@ export interface EnumOption {
 interface FieldBase {
   readonly name: string
   readonly label: string
+  /** Set when the schema does not require the param. Left empty, it is not sent. */
+  readonly optional?: true
 }
 
 export type ParamField =
@@ -84,6 +87,7 @@ export type ParamField =
   | (FieldBase & { readonly kind: 'text'; readonly nullable: boolean })
   | (FieldBase & { readonly kind: 'enum'; readonly options: readonly EnumOption[] })
   | (FieldBase & { readonly kind: 'boolean' })
+  | (FieldBase & { readonly kind: 'number'; readonly integer: boolean; readonly nullable: boolean })
 
 /**
  * What a field holds while the form is open. `''` and an empty list are
@@ -131,8 +135,12 @@ function fieldFor(
   const { core, nullable } = variantsOf(property)
   const shape = core.length === 1 ? core[0] : undefined
 
-  if (spec === undefined || shape === undefined) {
+  if (shape === undefined) {
     return undefined
+  }
+
+  if (spec === undefined) {
+    return genericField(name, shape, nullable)
   }
 
   const base = { name, label: spec.label }
@@ -179,6 +187,46 @@ function fieldFor(
   }
 }
 
+/** `audience_id` reads as "Audience id". A schema `title` wins when the module gave one. */
+function genericLabel(name: string, shape: JsonSchema): string {
+  if (typeof shape.title === 'string' && shape.title.length > 0) {
+    return shape.title
+  }
+
+  const words = labelize(name)
+
+  return words.charAt(0).toUpperCase() + words.slice(1)
+}
+
+/** A param core does not know, drawn from its JSON Schema alone. */
+function genericField(name: string, shape: JsonSchema, nullable: boolean): ParamField | undefined {
+  const base = { name, label: genericLabel(name, shape) }
+
+  switch (shape.type) {
+    case 'string':
+      if (shape.enum !== undefined) {
+        return isStringArray(shape.enum) && !nullable
+          ? {
+              ...base,
+              kind: 'enum',
+              options: shape.enum.map((value) => ({ value, label: labelize(value) })),
+            }
+          : undefined
+      }
+
+      return shape.format === 'date'
+        ? { ...base, kind: 'date', nullable }
+        : { ...base, kind: 'text', nullable }
+    case 'boolean':
+      return nullable ? undefined : { ...base, kind: 'boolean' }
+    case 'number':
+    case 'integer':
+      return { ...base, kind: 'number', integer: shape.type === 'integer', nullable }
+    default:
+      return undefined
+  }
+}
+
 /**
  * The form fields for an action's params, or undefined when the UI cannot
  * draw one of them. An action with no params has no fields.
@@ -194,6 +242,7 @@ export function paramFieldsFor(
   }
 
   const properties = isSchema(schema.properties) ? schema.properties : {}
+  const required = isStringArray(schema.required) ? schema.required : []
   const fields: ParamField[] = []
 
   for (const [name, property] of Object.entries(properties)) {
@@ -203,7 +252,7 @@ export function paramFieldsFor(
       return undefined
     }
 
-    fields.push(field)
+    fields.push(required.includes(name) ? field : { ...field, optional: true })
   }
 
   return fields
@@ -234,6 +283,13 @@ export function paramsFromValues(
       continue
     }
 
+    const empty =
+      value === undefined || (typeof value === 'string' && value.trim().length === 0) || (Array.isArray(value) && value.length === 0)
+
+    if (empty && field.optional === true) {
+      continue
+    }
+
     if (field.kind === 'boolean') {
       if (typeof value !== 'boolean') return undefined
       params[field.name] = value
@@ -250,15 +306,16 @@ export function paramsFromValues(
       return undefined
     }
 
+    if (field.kind === 'number') {
+      const number = Number(value)
+
+      if (!Number.isFinite(number) || (field.integer && !Number.isInteger(number))) return undefined
+      params[field.name] = number
+      continue
+    }
+
     params[field.name] = field.kind === 'text' ? value.trim() : value
   }
 
   return params
-}
-
-/** True when the action takes no params, so its count can be read without asking for any. */
-export function takesNoParams(entry: BulkActionCatalogEntry): boolean {
-  const required = entry.paramsSchema.required
-
-  return !Array.isArray(required) || required.length === 0
 }

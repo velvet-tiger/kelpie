@@ -4,6 +4,7 @@ import {
   bulkActionCatalogEntrySchema,
   bulkActionPreviewSchema,
   bulkJobSchema,
+  bulkPreviewBody,
 } from '@kelpie/schemas'
 import type {
   BulkActionCatalogEntry,
@@ -12,6 +13,7 @@ import type {
   BulkActionTargetType,
   BulkJob,
   BulkJobStatus,
+  BulkPreviewInput,
 } from '@kelpie/schemas'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useCallback } from 'react'
@@ -90,8 +92,20 @@ export interface PreviewResult {
  * Pass `undefined` to ask nothing.
  */
 export function useBulkActionPreview(input: BulkActionInput | undefined): PreviewResult {
+  return usePreviewOf(input === undefined ? undefined : bulkActionBody(input))
+}
+
+/**
+ * How many records a selection resolves to, with no action. Needs only the
+ * type's read scope, so the "all that match" banner can count before the
+ * reader picks an action.
+ */
+export function useBulkSelectionCount(input: BulkPreviewInput | undefined): PreviewResult {
+  return usePreviewOf(input === undefined ? undefined : bulkPreviewBody(input))
+}
+
+function usePreviewOf(body: Record<string, unknown> | undefined): PreviewResult {
   const client = useApiClient()
-  const body = input === undefined ? undefined : bulkActionBody(input)
   const query = useQuery({
     queryKey: ['bulk-actions', 'preview', body],
     queryFn: () => client.post('/bulk-actions/preview', body, bulkActionPreviewSchema.parse),

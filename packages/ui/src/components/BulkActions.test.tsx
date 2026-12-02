@@ -70,11 +70,25 @@ const MOVE_STAGE = catalogEntry('deals.move_stage', 'Move to stage', {
   additionalProperties: false,
 })
 
-/** A param no picker knows, so the action cannot be drawn. */
+/** An object param, which no form input fits, so the action cannot be drawn. */
 const UNRENDERABLE = catalogEntry('acme.sync', 'Sync to Acme', {
   type: 'object',
-  properties: { audience_id: { type: 'string' } },
-  required: ['audience_id'],
+  properties: { mapping: { type: 'object', properties: {} } },
+  required: ['mapping'],
+  additionalProperties: false,
+})
+
+/** A module's action whose params core does not know, drawn from the schema alone. */
+const MODULE_ACTION = catalogEntry('mailchimp.add_to_audience', 'Add to Mailchimp audience', {
+  type: 'object',
+  properties: {
+    audience_id: { type: 'string', title: 'Audience' },
+    mode: { type: 'string', enum: ['subscribed', 'pending'] },
+    send_welcome: { type: 'boolean' },
+    priority: { type: 'integer' },
+    start_on: { type: 'string', format: 'date' },
+  },
+  required: ['audience_id', 'mode', 'send_welcome', 'priority'],
   additionalProperties: false,
 })
 
@@ -265,11 +279,9 @@ describe('Select all that match', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Select all that match this filter' }))
 
     expect(await screen.findByText(/All 120 matching people are selected/)).toBeTruthy()
-    // The count asks with an action that takes no params.
+    // The count asks with no action, so it needs only the type's read scope.
     expect(posts.at(-1)?.body).toEqual({
       target_type: 'person',
-      action: 'core.delete',
-      params: {},
       selection: { filter: { q: 'ad' } },
     })
 
@@ -284,6 +296,26 @@ describe('Select all that match', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }))
 
     expect(checkbox('Select Ada').checked).toBe(false)
+  })
+
+  it('shows the banner without a number when the count is refused', async () => {
+    setup(
+      {
+        list: catalogStub([DELETE]),
+        post: () => {
+          throw new ApiError(403, 'forbidden', 'This connection needs the people:read scope')
+        },
+      },
+      { hasNext: true },
+    )
+
+    fireEvent.click(checkbox(PAGE_BOX))
+    fireEvent.click(await screen.findByRole('button', { name: 'Select all that match this filter' }))
+
+    await waitFor(() => {
+      expect(screen.getByText(/All matching people are selected/)).toBeTruthy()
+    })
+    expect(screen.queryByText(/people:read/)).toBeNull()
   })
 
   it('does not offer the filter when there is no next page', () => {
@@ -326,7 +358,8 @@ describe('The Actions menu and its forms', () => {
     fireEvent.change(select, { target: { value: 'warm' } })
     fireEvent.click(continueButton)
 
-    expect(await screen.findByText('Set relationship warmth: 1 person.')).toBeTruthy()
+    // The confirm step names the value chosen, by its label.
+    expect(await screen.findByText('Set relationship warmth to warm for 1 person.')).toBeTruthy()
     expect(posts.at(-1)).toEqual({
       path: '/bulk-actions/preview',
       body: {
@@ -361,6 +394,7 @@ describe('The Actions menu and its forms', () => {
     await waitFor(() => {
       expect(posts.at(-1)?.body.params).toEqual({ tags: ['investor'] })
     })
+    expect(await screen.findByText('Add tags investor to 2 people.')).toBeTruthy()
   })
 
   it('draws a stage param as the stages of the type’s own pipeline', async () => {
@@ -432,6 +466,8 @@ describe('The Actions menu and its forms', () => {
     await waitFor(() => {
       expect(posts.at(-1)?.body).toMatchObject({ target_type: 'deal', params: { stage_id: 'stg_won' } })
     })
+    // The stage by its label, not its id.
+    expect(await screen.findByText('Move 1 person to Won.')).toBeTruthy()
   })
 })
 
@@ -564,5 +600,101 @@ describe('Confirming and running', () => {
     expect(await screen.findByText('This connection needs the people:delete scope')).toBeTruthy()
     // The selection stays, so the reader can choose something else.
     expect(checkbox('Select Ada').checked).toBe(true)
+  })
+})
+
+describe('Actions menu keyboard and module actions', () => {
+  it('moves focus into the menu, along it with the arrows, and out with Escape', async () => {
+    setup({ list: catalogStub([SET_RELATIONSHIP, DELETE]) })
+
+    fireEvent.click(checkbox('Select Ada'))
+    const button = await screen.findByRole('button', { name: 'Actions' })
+
+    fireEvent.click(button)
+
+    const items = within(screen.getByRole('menu')).getAllByRole('menuitem')
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(items[0])
+    })
+
+    fireEvent.keyDown(items[0] as HTMLElement, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(items[1])
+
+    fireEvent.keyDown(items[1] as HTMLElement, { key: 'ArrowDown' })
+    expect(document.activeElement).toBe(items[0])
+
+    fireEvent.keyDown(items[0] as HTMLElement, { key: 'End' })
+    expect(document.activeElement).toBe(items[1])
+
+    fireEvent.keyDown(items[1] as HTMLElement, { key: 'Escape' })
+    expect(screen.queryByRole('menu')).toBeNull()
+    expect(document.activeElement).toBe(button)
+  })
+
+  it('moves focus to the action panel heading when an action is chosen', async () => {
+    setup({ list: catalogStub([SET_RELATIONSHIP]) })
+
+    fireEvent.click(checkbox('Select Ada'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Set relationship warmth' }))
+
+    await waitFor(() => {
+      expect(document.activeElement).toBe(
+        screen.getByRole('heading', { name: 'Set relationship warmth' }),
+      )
+    })
+  })
+
+  it('draws a module action’s params from its schema and sends typed values', async () => {
+    const { posts } = setup({
+      list: catalogStub([MODULE_ACTION, UNRENDERABLE]),
+      post: () => ({ count: 1, over_limit: false }),
+    })
+
+    fireEvent.click(checkbox('Select Ada'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions' }))
+
+    expect(screen.queryByRole('menuitem', { name: 'Sync to Acme' })).toBeNull()
+
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add to Mailchimp audience' }))
+
+    setInputValue(screen.getByRole('textbox', { name: 'Audience' }), 'aud_1')
+    fireEvent.change(screen.getByRole('combobox', { name: 'Mode' }), { target: { value: 'pending' } })
+    fireEvent.click(screen.getByRole('checkbox', { name: 'Send welcome' }))
+    setInputValue(screen.getByRole('spinbutton', { name: 'Priority' }), '3')
+
+    expect((screen.getByLabelText('Start on') as HTMLInputElement).type).toBe('date')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+
+    await waitFor(() => {
+      expect(posts.at(-1)?.body.params).toEqual({
+        audience_id: 'aud_1',
+        mode: 'pending',
+        send_welcome: true,
+        priority: 3,
+      })
+    })
+  })
+
+  it('shows the server’s words when the job cap refuses a create', async () => {
+    setup({
+      list: catalogStub([DELETE]),
+      post: (path) => {
+        if (path === '/bulk-actions/preview') {
+          return { count: 2, over_limit: false }
+        }
+
+        throw new ApiError(409, 'conflict', 'You already have 5 bulk jobs queued or running')
+      },
+    })
+
+    fireEvent.click(checkbox(PAGE_BOX))
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Run on 2 people' }))
+
+    expect(await screen.findByText('You already have 5 bulk jobs queued or running')).toBeTruthy()
   })
 })

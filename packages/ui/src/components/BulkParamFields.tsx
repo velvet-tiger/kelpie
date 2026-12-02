@@ -24,10 +24,23 @@ const NO_OWNER = '__none__'
 /** Lists are few, and a picker that pages would hide some. The API's page maximum. */
 const LIST_PAGE = 200
 
+/**
+ * `choice` is the text of the option picked in a select, such as a stage's
+ * label for a stage id, so the confirm step can name it without a lookup.
+ */
+export type ParamChange = (name: string, value: ParamValue, choice?: string) => void
+
 export interface BulkParamFieldsProps {
   readonly fields: readonly ParamField[]
   readonly values: ParamValues
-  readonly onChange: (name: string, value: ParamValue) => void
+  readonly onChange: ParamChange
+}
+
+type FieldChange = (value: ParamValue, choice?: string) => void
+
+/** The visible text of the option a select now shows. */
+function chosenText(select: HTMLSelectElement): string | undefined {
+  return select.selectedOptions[0]?.textContent ?? undefined
 }
 
 export function BulkParamFields({ fields, values, onChange }: BulkParamFieldsProps): React.JSX.Element {
@@ -38,8 +51,8 @@ export function BulkParamFields({ fields, values, onChange }: BulkParamFieldsPro
           key={field.name}
           field={field}
           value={values[field.name] ?? ''}
-          onChange={(value) => {
-            onChange(field.name, value)
+          onChange={(value, choice) => {
+            onChange(field.name, value, choice)
           }}
         />
       ))}
@@ -58,7 +71,7 @@ function ParamInput({
 }: {
   readonly field: ParamField
   readonly value: ParamValue
-  readonly onChange: (value: ParamValue) => void
+  readonly onChange: FieldChange
 }): React.JSX.Element {
   switch (field.kind) {
     case 'tags':
@@ -84,7 +97,7 @@ function ParamInput({
           <select
             value={asString(value)}
             onChange={(event) => {
-              onChange(event.target.value)
+              onChange(event.target.value, chosenText(event.target))
             }}
             className={inputClass}
           >
@@ -113,10 +126,11 @@ function ParamInput({
       )
     case 'date':
     case 'text':
+    case 'number':
       return (
         <ClearableInput
           label={field.label}
-          type={field.kind === 'date' ? 'date' : 'text'}
+          type={field.kind}
           nullable={field.nullable}
           value={value}
           onChange={onChange}
@@ -137,10 +151,10 @@ function ClearableInput({
   onChange,
 }: {
   readonly label: string
-  readonly type: 'date' | 'text'
+  readonly type: 'date' | 'text' | 'number'
   readonly nullable: boolean
   readonly value: ParamValue
-  readonly onChange: (value: ParamValue) => void
+  readonly onChange: FieldChange
 }): React.JSX.Element {
   const id = useId()
   const cleared = value === null
@@ -186,7 +200,7 @@ function MemberInput({
   readonly label: string
   readonly nullable: boolean
   readonly value: ParamValue
-  readonly onChange: (value: ParamValue) => void
+  readonly onChange: FieldChange
 }): React.JSX.Element {
   const members = useMembers()
 
@@ -196,7 +210,7 @@ function MemberInput({
       <select
         value={value === null ? NO_OWNER : asString(value)}
         onChange={(event) => {
-          onChange(event.target.value === NO_OWNER ? null : event.target.value)
+          onChange(event.target.value === NO_OWNER ? null : event.target.value, chosenText(event.target))
         }}
         className={inputClass}
       >
@@ -221,7 +235,7 @@ function StageInput({
   readonly label: string
   readonly pipeline: PipelineKind
   readonly value: string
-  readonly onChange: (value: ParamValue) => void
+  readonly onChange: FieldChange
 }): React.JSX.Element {
   const stages = usePipelineStages(pipeline)
   const ordered = [...stages.records].sort((left, right) => left.sortOrder - right.sortOrder)
@@ -232,7 +246,7 @@ function StageInput({
       <select
         value={value}
         onChange={(event) => {
-          onChange(event.target.value)
+          onChange(event.target.value, chosenText(event.target))
         }}
         className={inputClass}
       >
@@ -256,7 +270,7 @@ function ListInput({
   readonly label: string
   readonly listType: RecordTargetType
   readonly value: string
-  readonly onChange: (value: ParamValue) => void
+  readonly onChange: FieldChange
 }): React.JSX.Element {
   const lists = useLists({ targetType: listType, limit: LIST_PAGE })
 
@@ -266,7 +280,7 @@ function ListInput({
       <select
         value={value}
         onChange={(event) => {
-          onChange(event.target.value)
+          onChange(event.target.value, chosenText(event.target))
         }}
         className={inputClass}
       >

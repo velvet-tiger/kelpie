@@ -9,14 +9,16 @@ import {
   useBulkActionCatalog,
   useBulkActionPreview,
   useBulkJob,
+  useBulkSelectionCount,
   useCancelBulkJob,
   useCreateBulkJob,
   useRefreshAfterBulkJob,
 } from '../api/resources/bulkActions.ts'
 import type { BulkSelectionController } from '../lib/bulkSelection.ts'
 import { BulkParamFields } from './BulkParamFields.tsx'
-import { initialParamValues, paramFieldsFor, paramsFromValues, takesNoParams } from './bulkActionParams.ts'
+import { initialParamValues, paramFieldsFor, paramsFromValues } from './bulkActionParams.ts'
 import type { ParamField, ParamValues } from './bulkActionParams.ts'
+import { runSummary } from './bulkActionSummary.ts'
 import { ErrorPanel } from './QueryState.tsx'
 
 /**
@@ -80,13 +82,12 @@ export function BulkActions({
   })
   const chosen = actions.find((action) => action.entry.key === chosenKey)
 
-  // A filter selection has no count of its own: the API has no list totals,
-  // and its preview needs an action. Any action that takes no params gives
-  // the count without asking the reader anything first.
-  const countAction = actions.find((action) => takesNoParams(action.entry))
-  const matching = useBulkActionPreview(
-    selection.state.mode === 'filter' && selection.selection !== undefined && countAction !== undefined
-      ? { targetType, action: countAction.entry.key, params: {}, selection: selection.selection }
+  // The API has no list totals, so a filter selection is counted by a
+  // preview with no action. A refusal (a key without the type's read scope)
+  // leaves the banner without a number rather than showing an error.
+  const matching = useBulkSelectionCount(
+    selection.state.mode === 'filter' && selection.selection !== undefined
+      ? { targetType, selection: selection.selection }
       : undefined,
   )
   // Over the cap the preview answers the cap plus one, which is not a count to show.
@@ -174,11 +175,42 @@ function ActionBar({
 }): React.JSX.Element {
   const [open, setOpen] = useState(false)
   const rootRef = useRef<HTMLDivElement>(null)
+  const buttonRef = useRef<HTMLButtonElement>(null)
+  const menuRef = useRef<HTMLDivElement>(null)
+
+  // A menu, with a menu's keys: focus starts on the first item, the arrows,
+  // Home and End move it, Escape closes and hands focus back to the button,
+  // and Tab closes and moves on.
+  function items(): HTMLElement[] {
+    return Array.from(menuRef.current?.querySelectorAll<HTMLElement>('[role="menuitem"]') ?? [])
+  }
+
+  function moveFocus(step: 'next' | 'previous' | 'first' | 'last'): void {
+    const all = items()
+    const current = all.findIndex((item) => item === document.activeElement)
+    const index =
+      step === 'first'
+        ? 0
+        : step === 'last'
+          ? all.length - 1
+          : step === 'next'
+            ? (current + 1) % all.length
+            : (current - 1 + all.length) % all.length
+
+    all[index]?.focus()
+  }
+
+  function closeToButton(): void {
+    setOpen(false)
+    buttonRef.current?.focus()
+  }
 
   useEffect(() => {
     if (!open) {
       return undefined
     }
+
+    items()[0]?.focus()
 
     function close(event: MouseEvent): void {
       if (rootRef.current !== null && !rootRef.current.contains(event.target as Node)) {
@@ -202,16 +234,9 @@ function ActionBar({
       <span className="text-[13px] font-medium text-ink" aria-live="polite">
         {countLabel}
       </span>
-      <div
-        ref={rootRef}
-        className="relative"
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') {
-            setOpen(false)
-          }
-        }}
-      >
+      <div ref={rootRef} className="relative">
         <button
+          ref={buttonRef}
           type="button"
           aria-haspopup="menu"
           aria-expanded={open}
@@ -219,14 +244,40 @@ function ActionBar({
           onClick={() => {
             setOpen((current) => !current)
           }}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+              event.preventDefault()
+              setOpen(true)
+            }
+          }}
           className="rounded-md border border-border bg-surface-raised px-2.5 py-1 text-[12px] font-medium text-ink transition hover:border-border-strong disabled:opacity-50"
         >
           {catalogLoading ? 'Loading actions…' : 'Actions'}
         </button>
         {open && (
           <div
+            ref={menuRef}
             role="menu"
             aria-label="Actions"
+            onKeyDown={(event) => {
+              const moves: Readonly<Record<string, 'next' | 'previous' | 'first' | 'last'>> = {
+                ArrowDown: 'next',
+                ArrowUp: 'previous',
+                Home: 'first',
+                End: 'last',
+              }
+              const move = moves[event.key]
+
+              if (move !== undefined) {
+                event.preventDefault()
+                moveFocus(move)
+              } else if (event.key === 'Escape') {
+                event.preventDefault()
+                closeToButton()
+              } else if (event.key === 'Tab') {
+                setOpen(false)
+              }
+            }}
             className="absolute left-0 z-20 mt-1 min-w-[200px] rounded-md border border-border bg-surface-raised py-1 shadow-lg"
           >
             {actions.length === 0 ? (
@@ -237,6 +288,7 @@ function ActionBar({
                   key={action.entry.key}
                   type="button"
                   role="menuitem"
+                  tabIndex={-1}
                   onClick={() => {
                     setOpen(false)
                     onChoose(action.entry.key)
@@ -334,6 +386,13 @@ function BulkActionPanel({
 }): React.JSX.Element {
   const { entry, fields } = action
   const [values, setValues] = useState<ParamValues>(() => initialParamValues(fields))
+  const [choices, setChoices] = useState<Readonly<Record<string, string>>>({})
+  const headingRef = useRef<HTMLHeadingElement>(null)
+
+  // The reader chose this action from the menu, so the focus follows it here.
+  useEffect(() => {
+    headingRef.current?.focus()
+  }, [])
   const [reviewing, setReviewing] = useState(fields.length === 0)
   const [typed, setTyped] = useState('')
   const create = useCreateBulkJob()
@@ -375,7 +434,9 @@ function BulkActionPanel({
         }
       }}
     >
-      <p className="text-[13px] font-semibold text-ink">{entry.label}</p>
+      <h2 ref={headingRef} tabIndex={-1} className="text-[13px] font-semibold text-ink outline-none">
+        {entry.label}
+      </h2>
 
       {!reviewing ? (
         <form
@@ -391,8 +452,19 @@ function BulkActionPanel({
           <BulkParamFields
             fields={fields}
             values={values}
-            onChange={(name, value) => {
+            onChange={(name, value, choice) => {
               setValues((current) => ({ ...current, [name]: value }))
+              setChoices((current) => {
+                const next = { ...current }
+
+                if (choice === undefined) {
+                  delete next[name]
+                } else {
+                  next[name] = choice
+                }
+
+                return next
+              })
             }}
           />
           <div className="flex justify-end gap-2">
@@ -426,7 +498,16 @@ function BulkActionPanel({
               <p className="text-[13px] text-ink-muted">None of the selected records can be changed.</p>
             ) : (
               <p className="text-[13px] text-ink">
-                {entry.label}: {countOf(preview.preview.count, noun)}.
+                {params === undefined
+                  ? `${entry.label}: ${countOf(preview.preview.count, noun)}.`
+                  : runSummary({
+                      actionKey: entry.key,
+                      actionLabel: entry.label,
+                      fields,
+                      params,
+                      choices,
+                      records: countOf(preview.preview.count, noun),
+                    })}
               </p>
             ))}
           {entry.destructive && count !== undefined && count > 0 && (
