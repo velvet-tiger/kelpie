@@ -268,6 +268,10 @@ export async function runBulkJob(
   signal: AbortSignal,
   shutdown: AbortSignal = NEVER,
 ): Promise<BulkRunOutcome> {
+  // A run fetched as the worker stops: pause before touching the job, so it
+  // is not marked running only to be paused again.
+  if (shutdown.aborted) return 'paused'
+
   const job = await repository.findJob(dependencies.db, data.workspaceId, data.jobId)
   if (job === undefined || isFinal(job.status)) return 'ended'
 

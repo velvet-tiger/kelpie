@@ -505,12 +505,13 @@ export function createJobsRuntime(options: JobsRuntimeOptions): JobsRuntime {
       clearInterval(superviseTimer)
       superviseTimer = undefined
     }
-    await supervising
 
-    // Before `offWork` waits for the handlers, so a long one stops at its next safe point.
-    shuttingDown.abort()
-
-    for (const name of workersStarted) {
+    // Every queue stops fetching before any handler is waited on. pg-boss's
+    // `offWork` marks its workers stopping before its first await, so starting
+    // every call first means no queue fetches while another drains. Otherwise
+    // a queue still fetching picks up the continuation a paused handler just
+    // queued, only for it to pause again.
+    const draining = [...workersStarted].map(async (name) => {
       try {
         await instance.offWork(name, { wait: true })
       } catch (error: unknown) {
@@ -519,7 +520,15 @@ export function createJobsRuntime(options: JobsRuntimeOptions): JobsRuntime {
           error: describeThrown(error),
         })
       }
-    }
+    })
+
+    // After the workers are told to stop, so a supervise pass in flight does
+    // not hold the fetching open while it finishes.
+    await supervising
+
+    // Before the wait, so a long handler stops at its next safe point.
+    shuttingDown.abort()
+    await Promise.all(draining)
     workersStarted.clear()
 
     await instance.stop({ graceful: true, close: true, timeout: 30_000 })

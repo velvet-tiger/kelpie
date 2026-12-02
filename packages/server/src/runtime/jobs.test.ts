@@ -831,4 +831,61 @@ describe.skipIf(connectionString === undefined)('jobs runtime (pg-boss)', () => 
 
     expect(stoppedForShutdown).toBe(true)
   })
+
+  it('stops fetching on every queue before it waits for a handler to drain', async () => {
+    const runtime = buildRuntime()
+
+    let started: (() => void) | undefined
+    const slowStarted = new Promise<void>((resolve) => {
+      started = resolve
+    })
+    let laterRuns = 0
+
+    // Defined first, so a stop that drained queue by queue would wait on it
+    // while the later queue still fetched.
+    const slow = runtime.registry.define({
+      name: 'jobs.slow',
+      schema: z.object({}).strict(),
+      handler: async () => {
+        started?.()
+        await new Promise((resolve) => setTimeout(resolve, 2_500))
+      },
+    })
+    const later = runtime.registry.define({
+      name: 'jobs.later',
+      schema: z.object({}).strict(),
+      handler: () => {
+        laterRuns += 1
+        return Promise.resolve()
+      },
+    })
+
+    await runtime.start()
+    await runtime.startWorking()
+
+    const scope = scopeFor(runtime)
+    await scope(
+      async ({ jobs }) => {
+        await jobs.enqueue(slow, {})
+      },
+      { workspaceId: fixture.workspaceId },
+    )
+    await slowStarted
+    // Past one poll, so every worker's first fetch has returned. A fetch
+    // already in flight when stop() starts can still take a job; that case
+    // is the handler's to pause.
+    await new Promise((resolve) => setTimeout(resolve, 800))
+
+    const stopping = runtime.stop()
+    // Queued while the slow handler drains, as a paused handler's continuation is.
+    await scope(
+      async ({ jobs }) => {
+        await jobs.enqueue(later, {})
+      },
+      { workspaceId: fixture.workspaceId },
+    )
+    await stopping
+
+    expect(laterRuns).toBe(0)
+  })
 })

@@ -1007,6 +1007,26 @@ describe.skipIf(connectionString === undefined)('bulk actions', () => {
     })
   })
 
+  describe('a run fetched during shutdown', () => {
+    it('queues a continuation without marking the job running', async () => {
+      const ada = await createPerson('Ada')
+      const job = await start({ target_type: 'person', action: 'test.touch', selection: { ids: [ada] } })
+      const id = readString(job, 'id')
+      const [data] = takeBulkJobs()
+      if (data === undefined) throw new Error('no bulk job was queued')
+
+      const shutdown = new AbortController()
+      shutdown.abort()
+      await runHandler(data, new AbortController().signal, false, shutdown.signal)
+
+      const untouched = await readJob(id)
+      expect(untouched.status).toBe('queued')
+      expect(untouched.started_at).toBeNull()
+      expect(touchHooks.calls.size).toBe(0)
+      expect(takeBulkJobs()).toEqual([data])
+    })
+  })
+
   describe('idempotency at the cap', () => {
     // Over REST the Idempotency-Key middleware answers a concurrent repeat
     // itself, so the race reaches the service through the MCP tool.
