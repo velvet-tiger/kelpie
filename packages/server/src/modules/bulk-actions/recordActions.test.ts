@@ -270,6 +270,32 @@ describe.skipIf(connectionString === undefined)('record bulk actions', () => {
     expect((await request('decision', 'decisions.confirm', {}, [proposal], { bearer: committer })).status).toBe(403)
   })
 
+  it('decisions: does not confirm a decision edited after the job was created', async () => {
+    const target = await person('Ada')
+    const proposer = await workspaceKey(['decisions:write'])
+    const edited = await create('/v1/decisions', { target_type: 'person', target_id: target, body: 'Seen text.' }, { bearer: proposer })
+    const unedited = await create('/v1/decisions', { target_type: 'person', target_id: target, body: 'Also seen.' }, { bearer: proposer })
+
+    const started = await request('decision', 'decisions.confirm', {}, [edited, unedited])
+    expect(started.status).toBe(202)
+    const jobId = readString(await started.json(), 'id')
+
+    // A later millisecond than the job's creation, so the edit is after it.
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    const patched = await client.send('PATCH', `/v1/decisions/${edited}`, { body: { body: 'Text the member never saw.' }, bearer: proposer })
+    expect(patched.status).toBe(200)
+
+    await harness.runQueuedJobs()
+    const job = await read(`/v1/bulk-actions/${jobId}`)
+
+    expectCounts(job, 1, 0, 1)
+    expect(job.failures).toEqual([
+      expect.objectContaining({ record_id: edited, code: 'conflict', message: expect.stringMatching(/confirm it on its own/u) as unknown }) as unknown,
+    ])
+    expect((await read(`/v1/decisions/${edited}`)).confirmed_at).toBeNull()
+    expect((await read(`/v1/decisions/${unedited}`)).confirmed_at).not.toBeNull()
+  })
+
   it('plans: marks done, reassigns and reschedules', async () => {
     const deal = await create('/v1/deals', { name: 'Open', company_id: await company() })
     const todo = await create('/v1/plan_items', { target_type: 'deal', target_id: deal, date: '2027-01-10', title: 'Call' })

@@ -202,7 +202,9 @@ async function runBatch(
 
   for (const id of ids) {
     try {
-      const outcome = await prepared.action.run(prepared.actor, prepared.target.targetType, id, job.params)
+      const outcome = await prepared.action.run(prepared.actor, prepared.target.targetType, id, job.params, {
+        jobCreatedAt: job.createdAt,
+      })
 
       if (outcome.result === 'succeeded') succeeded += 1
       else skipped += 1

@@ -41,6 +41,18 @@ export type BulkRecordOutcome =
   | { readonly result: 'skipped'; readonly reason: string }
 
 /** The record's tags, read and written through the owning service. */
+/**
+ * What the job knows that one record's run may need. Generic on purpose:
+ * an action reads the fields it needs and ignores the rest.
+ */
+export interface BulkRunContext {
+  /**
+   * When the job was created: when the caller chose these records. An
+   * action that must not act on a record changed since then compares with it.
+   */
+  readonly jobCreatedAt: Date
+}
+
 export interface BulkTagsCapability {
   read(actor: Actor, id: string): Promise<readonly string[]>
   write(actor: Actor, id: string, tags: readonly string[]): Promise<void>
@@ -155,6 +167,7 @@ export interface BulkActionDefinition<Params> {
     targetType: BulkActionTargetType,
     recordId: string,
     params: Params,
+    context: BulkRunContext,
   ) => Promise<BulkRecordOutcome>
 }
 
@@ -177,7 +190,13 @@ export interface BulkAction {
   /** @throws AppError 422 when the params fail the action's schema. */
   parseParams(rawParams: unknown): unknown
   check(actor: Actor, targetType: BulkActionTargetType, rawParams: unknown): Promise<void>
-  run(actor: Actor, targetType: BulkActionTargetType, recordId: string, rawParams: unknown): Promise<BulkRecordOutcome>
+  run(
+    actor: Actor,
+    targetType: BulkActionTargetType,
+    recordId: string,
+    rawParams: unknown,
+    context: BulkRunContext,
+  ): Promise<BulkRecordOutcome>
 }
 
 export interface BulkActionRegistry {
@@ -278,8 +297,8 @@ function eraseAction<Params>(
         await definition.check(actor, targetType, params)
       }
     },
-    run: (actor, targetType, recordId, rawParams) =>
-      definition.run(actor, targetType, recordId, parseParams(rawParams)),
+    run: (actor, targetType, recordId, rawParams, context) =>
+      definition.run(actor, targetType, recordId, parseParams(rawParams), context),
   }
 }
 

@@ -169,6 +169,7 @@ export type {
   BulkActionTargetDefinition,
   BulkOwnerCapability,
   BulkRecordOutcome,
+  BulkRunContext,
   BulkTagsCapability,
   BulkTargetCapabilities,
 } from './runtime/bulkActions.ts'
