@@ -184,6 +184,11 @@ export function TagInput({
                 add(row?.tag ?? trimmed)
               }
             } else if (event.key === 'Escape') {
+              // An open list takes the first Escape, so a dialog or panel
+              // around the input closes only on a second one.
+              if (open) {
+                event.stopPropagation()
+              }
               setOpen(false)
               setQuery('')
             }

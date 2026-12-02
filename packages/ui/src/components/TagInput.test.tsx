@@ -187,6 +187,31 @@ describe('TagInput', () => {
     expect(input.value).toBe('c')
   })
 
+  it('keeps the first Escape for its open list, and lets a second one reach the page', async () => {
+    renderHarness(['waitlist'])
+    const input = screen.getByRole('combobox')
+    const reached: string[] = []
+    const listener = (event: KeyboardEvent): void => {
+      reached.push(event.key)
+    }
+    document.addEventListener('keydown', listener)
+
+    try {
+      fireEvent.focus(input)
+      await screen.findByRole('button', { name: /investor/ })
+      fireEvent.keyDown(input, { key: 'Escape' })
+
+      expect(input.getAttribute('aria-expanded')).toBe('false')
+      expect(reached).toEqual([])
+
+      fireEvent.keyDown(input, { key: 'Escape' })
+
+      expect(reached).toEqual(['Escape'])
+    } finally {
+      document.removeEventListener('keydown', listener)
+    }
+  })
+
   it('removes a tag with its × button', () => {
     renderHarness(['waitlist', 'foo'])
 
