@@ -1,0 +1,568 @@
+import type { BulkActionTargetType } from '@kelpie/schemas'
+import { QueryClient } from '@tanstack/react-query'
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import type { JSX } from 'react'
+import { afterEach, describe, expect, it } from 'vitest'
+
+import { ApiProvider } from '../api/ApiProvider.tsx'
+import { ApiError } from '../api/client.ts'
+import type { ClientStubs, WirePage } from '../testing/stubClient.ts'
+import { stubClient } from '../testing/stubClient.ts'
+import { useBulkSelection } from '../lib/bulkSelection.ts'
+import type { BulkFilter } from '../lib/bulkSelection.ts'
+import { setInputValue } from '../testing/inputs.ts'
+import { BulkActions } from './BulkActions.tsx'
+import { DataTable } from './DataTable.tsx'
+import type { Column } from './DataTable.tsx'
+
+afterEach(cleanup)
+
+interface Row {
+  readonly id: string
+  readonly name: string
+}
+
+const PAGE_ONE: readonly Row[] = [
+  { id: 'per_1', name: 'Ada' },
+  { id: 'per_2', name: 'Grace' },
+]
+
+const PAGE_TWO: readonly Row[] = [
+  { id: 'per_3', name: 'Linus' },
+  { id: 'per_4', name: 'Margaret' },
+]
+
+const COLUMNS: readonly Column<Row>[] = [{ key: 'name', header: 'Name', render: (row) => row.name }]
+
+const EMPTY_PARAMS = { type: 'object', properties: {}, additionalProperties: false }
+
+function catalogEntry(
+  key: string,
+  label: string,
+  params: Record<string, unknown> = EMPTY_PARAMS,
+  destructive = false,
+): Record<string, unknown> {
+  return { key, label, target_types: ['person'], params_schema: params, destructive }
+}
+
+const DELETE = catalogEntry('core.delete', 'Delete', EMPTY_PARAMS, true)
+
+const SET_RELATIONSHIP = catalogEntry('people.set_relationship', 'Set relationship warmth', {
+  type: 'object',
+  properties: { relationship: { type: 'string', enum: ['cold', 'warm', 'strong'] } },
+  required: ['relationship'],
+  additionalProperties: false,
+})
+
+const ADD_TAGS = catalogEntry('core.add_tags', 'Add tags', {
+  type: 'object',
+  properties: {
+    tags: { type: 'array', minItems: 1, items: { type: 'string', minLength: 1 } },
+  },
+  required: ['tags'],
+  additionalProperties: false,
+})
+
+const MOVE_STAGE = catalogEntry('deals.move_stage', 'Move to stage', {
+  type: 'object',
+  properties: { stage_id: { type: 'string', minLength: 1 } },
+  required: ['stage_id'],
+  additionalProperties: false,
+})
+
+/** A param no picker knows, so the action cannot be drawn. */
+const UNRENDERABLE = catalogEntry('acme.sync', 'Sync to Acme', {
+  type: 'object',
+  properties: { audience_id: { type: 'string' } },
+  required: ['audience_id'],
+  additionalProperties: false,
+})
+
+function wireJob(overrides: Record<string, unknown> = {}): Record<string, unknown> {
+  return {
+    id: 'bjob_1',
+    target_type: 'person',
+    action: 'core.delete',
+    params: {},
+    status: 'queued',
+    total_count: 2,
+    processed_count: 0,
+    succeeded_count: 0,
+    skipped_count: 0,
+    failed_count: 0,
+    failures: [],
+    failure_reason: null,
+    created_by_id: 'usr_1',
+    created_at: '2026-12-03T00:00:00.000Z',
+    started_at: null,
+    finished_at: null,
+    ...overrides,
+  }
+}
+
+interface HarnessProps {
+  readonly rows: readonly Row[]
+  readonly hasNext: boolean
+  readonly filter: BulkFilter
+  readonly sort?: string | undefined
+  readonly targetType: BulkActionTargetType
+}
+
+function Harness({ rows, hasNext, filter, sort, targetType }: HarnessProps): JSX.Element {
+  const bulk = useBulkSelection({ filter, resetOn: [sort] })
+
+  return (
+    <>
+      <BulkActions
+        targetType={targetType}
+        selection={bulk}
+        pageIds={rows.map((row) => row.id)}
+        hasNextPage={hasNext}
+        noun={{ one: 'person', many: 'people' }}
+      >
+        <input aria-label="Filter" />
+      </BulkActions>
+      <DataTable
+        columns={COLUMNS}
+        rows={rows}
+        getRowId={(row) => row.id}
+        selection={{ ...bulk, rowLabel: (row) => row.name }}
+      />
+    </>
+  )
+}
+
+interface Setup {
+  readonly posts: { readonly path: string; readonly body: Record<string, unknown> }[]
+  readonly rerender: (props: Partial<HarnessProps>) => void
+}
+
+function setup(stubs: ClientStubs, initial: Partial<HarnessProps> = {}): Setup {
+  const posts: { path: string; body: Record<string, unknown> }[] = []
+  const client = stubClient({
+    ...stubs,
+    post: (path, body) => {
+      posts.push({ path, body: body as Record<string, unknown> })
+
+      return stubs.post?.(path, body)
+    },
+  })
+  const queryClient = new QueryClient({
+    defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
+  })
+  let props: HarnessProps = {
+    rows: PAGE_ONE,
+    hasNext: false,
+    filter: {},
+    targetType: 'person',
+    ...initial,
+  }
+
+  const view = (): JSX.Element => (
+    <ApiProvider client={client} queryClient={queryClient}>
+      <Harness {...props} />
+    </ApiProvider>
+  )
+  const { rerender } = render(view())
+
+  return {
+    posts,
+    rerender: (next) => {
+      props = { ...props, ...next }
+      rerender(view())
+    },
+  }
+}
+
+function catalogStub(entries: readonly Record<string, unknown>[]): (path: string) => WirePage {
+  return (path) => {
+    if (path === '/bulk-actions/catalog') {
+      return { items: entries, nextCursor: null }
+    }
+
+    throw new Error(`Unexpected list ${path}`)
+  }
+}
+
+function checkbox(name: string): HTMLInputElement {
+  return screen.getByRole('checkbox', { name }) as HTMLInputElement
+}
+
+const PAGE_BOX = 'Select all rows on this page'
+
+describe('Bulk selection in the table', () => {
+  it('ticks every row on the page from the header, and shows the action bar', () => {
+    setup({ list: catalogStub([DELETE]) })
+
+    fireEvent.click(checkbox(PAGE_BOX))
+
+    expect(checkbox('Select Ada').checked).toBe(true)
+    expect(checkbox('Select Grace').checked).toBe(true)
+    expect(screen.getByText('2 people selected')).toBeTruthy()
+    // The action bar takes the filter bar's place.
+    expect(screen.queryByRole('textbox', { name: 'Filter' })).toBeNull()
+  })
+
+  it('shows the header box as indeterminate while part of the page is ticked', () => {
+    setup({ list: catalogStub([DELETE]) })
+
+    fireEvent.click(checkbox('Select Ada'))
+
+    expect(checkbox(PAGE_BOX).indeterminate).toBe(true)
+    expect(checkbox(PAGE_BOX).checked).toBe(false)
+
+    fireEvent.click(checkbox(PAGE_BOX))
+
+    expect(checkbox(PAGE_BOX).indeterminate).toBe(false)
+    expect(checkbox('Select Grace').checked).toBe(true)
+  })
+
+  it('clears the selection when the filter or the sort changes', () => {
+    const { rerender } = setup({ list: catalogStub([DELETE]) })
+
+    fireEvent.click(checkbox('Select Ada'))
+    rerender({ filter: { q: 'ad' } })
+
+    expect(checkbox('Select Ada').checked).toBe(false)
+    expect(screen.getByRole('textbox', { name: 'Filter' })).toBeTruthy()
+
+    fireEvent.click(checkbox('Select Grace'))
+    rerender({ sort: '-name' })
+
+    expect(checkbox('Select Grace').checked).toBe(false)
+  })
+
+  it('keeps ticked rows across pages', () => {
+    const { rerender } = setup({ list: catalogStub([DELETE]) }, { hasNext: true })
+
+    fireEvent.click(checkbox('Select Ada'))
+    rerender({ rows: PAGE_TWO, hasNext: false })
+    fireEvent.click(checkbox('Select Linus'))
+    rerender({ rows: PAGE_ONE, hasNext: true })
+
+    expect(checkbox('Select Ada').checked).toBe(true)
+    expect(screen.getByText('2 people selected')).toBeTruthy()
+  })
+})
+
+describe('Select all that match', () => {
+  it('offers the filter when the page is ticked and more pages exist, and counts it with a preview', async () => {
+    const { posts } = setup(
+      {
+        list: catalogStub([SET_RELATIONSHIP, DELETE]),
+        post: (path) => {
+          if (path === '/bulk-actions/preview') {
+            return { count: 120, over_limit: false }
+          }
+
+          throw new Error(`Unexpected post ${path}`)
+        },
+      },
+      { hasNext: true, filter: { q: 'ad' } },
+    )
+
+    fireEvent.click(checkbox(PAGE_BOX))
+    fireEvent.click(await screen.findByRole('button', { name: 'Select all that match this filter' }))
+
+    expect(await screen.findByText(/All 120 matching people are selected/)).toBeTruthy()
+    // The count asks with an action that takes no params.
+    expect(posts.at(-1)?.body).toEqual({
+      target_type: 'person',
+      action: 'core.delete',
+      params: {},
+      selection: { filter: { q: 'ad' } },
+    })
+
+    fireEvent.click(checkbox('Select Grace'))
+
+    await waitFor(() => {
+      expect(posts.at(-1)?.body.selection).toEqual({ filter: { q: 'ad' }, except_ids: ['per_2'] })
+    })
+    expect(checkbox('Select Ada').checked).toBe(true)
+    expect(checkbox('Select Grace').checked).toBe(false)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear selection' }))
+
+    expect(checkbox('Select Ada').checked).toBe(false)
+  })
+
+  it('does not offer the filter when there is no next page', () => {
+    setup({ list: catalogStub([DELETE]) }, { hasNext: false })
+
+    fireEvent.click(checkbox(PAGE_BOX))
+
+    expect(screen.queryByRole('button', { name: 'Select all that match this filter' })).toBeNull()
+  })
+})
+
+describe('The Actions menu and its forms', () => {
+  it('lists the catalog actions it can draw and leaves out the rest', async () => {
+    setup({ list: catalogStub([SET_RELATIONSHIP, UNRENDERABLE, DELETE]) })
+
+    fireEvent.click(checkbox('Select Ada'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions' }))
+
+    const items = within(screen.getByRole('menu')).getAllByRole('menuitem')
+
+    expect(items.map((item) => item.textContent)).toEqual(['Set relationship warmth', 'Delete'])
+  })
+
+  it('draws an enum param as a select of its values, and previews the chosen one', async () => {
+    const { posts } = setup({
+      list: catalogStub([SET_RELATIONSHIP]),
+      post: () => ({ count: 1, over_limit: false }),
+    })
+
+    fireEvent.click(checkbox('Select Ada'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Set relationship warmth' }))
+
+    const select = screen.getByRole('combobox', { name: 'Relationship warmth' }) as HTMLSelectElement
+    const continueButton = screen.getByRole('button', { name: 'Continue' }) as HTMLButtonElement
+
+    expect([...select.options].map((option) => option.value)).toEqual(['', 'cold', 'warm', 'strong'])
+    expect(continueButton.disabled).toBe(true)
+
+    fireEvent.change(select, { target: { value: 'warm' } })
+    fireEvent.click(continueButton)
+
+    expect(await screen.findByText('Set relationship warmth: 1 person.')).toBeTruthy()
+    expect(posts.at(-1)).toEqual({
+      path: '/bulk-actions/preview',
+      body: {
+        target_type: 'person',
+        action: 'people.set_relationship',
+        params: { relationship: 'warm' },
+        selection: { ids: ['per_1'] },
+      },
+    })
+  })
+
+  it('draws a tags param with the tag picker', async () => {
+    const { posts } = setup({
+      list: catalogStub([ADD_TAGS]),
+      get: (path) => {
+        if (path === '/tags') {
+          return { query: null, limit: 20, tags: [{ tag: 'investor', count: 2 }] }
+        }
+
+        throw new Error(`Unexpected get ${path}`)
+      },
+      post: () => ({ count: 2, over_limit: false }),
+    })
+
+    fireEvent.click(checkbox(PAGE_BOX))
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Add tags' }))
+    fireEvent.focus(screen.getByRole('combobox'))
+    fireEvent.click(await screen.findByRole('button', { name: /investor/ }))
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+
+    await waitFor(() => {
+      expect(posts.at(-1)?.body.params).toEqual({ tags: ['investor'] })
+    })
+  })
+
+  it('draws a stage param as the stages of the type’s own pipeline', async () => {
+    const lists: string[] = []
+    const { posts } = setup(
+      {
+        list: (path, query) => {
+          lists.push(`${path}?kind=${String(query?.kind)}`)
+
+          if (path === '/bulk-actions/catalog') {
+            return { items: [{ ...MOVE_STAGE, target_types: ['deal'] }], nextCursor: null }
+          }
+
+          if (path === '/pipeline_stages') {
+            return {
+              items: [
+                {
+                  id: 'stg_won',
+                  kind: 'deal',
+                  slug: 'won',
+                  label: 'Won',
+                  sort_order: 2,
+                  open: false,
+                  probability: 100,
+                  created_at: '2026-01-01T00:00:00.000Z',
+                  updated_at: '2026-01-01T00:00:00.000Z',
+                },
+                {
+                  id: 'stg_new',
+                  kind: 'deal',
+                  slug: 'qualifying',
+                  label: 'Qualifying',
+                  sort_order: 1,
+                  open: true,
+                  probability: 10,
+                  created_at: '2026-01-01T00:00:00.000Z',
+                  updated_at: '2026-01-01T00:00:00.000Z',
+                },
+              ],
+              nextCursor: null,
+            }
+          }
+
+          throw new Error(`Unexpected list ${path}`)
+        },
+        post: () => ({ count: 1, over_limit: false }),
+      },
+      { targetType: 'deal' },
+    )
+
+    fireEvent.click(checkbox('Select Ada'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Move to stage' }))
+
+    const select = screen.getByRole('combobox', { name: 'Stage' }) as HTMLSelectElement
+
+    await waitFor(() => {
+      expect([...select.options].map((option) => option.textContent)).toEqual([
+        'Choose…',
+        'Qualifying',
+        'Won',
+      ])
+    })
+    expect(lists).toContain('/pipeline_stages?kind=deal')
+
+    fireEvent.change(select, { target: { value: 'stg_won' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+
+    await waitFor(() => {
+      expect(posts.at(-1)?.body).toMatchObject({ target_type: 'deal', params: { stage_id: 'stg_won' } })
+    })
+  })
+})
+
+describe('Confirming and running', () => {
+  it('asks for the typed count before a destructive action over 100 records', async () => {
+    const { posts } = setup({
+      list: catalogStub([DELETE]),
+      post: (path) =>
+        path === '/bulk-actions/preview' ? { count: 150, over_limit: false } : wireJob({ total_count: 150 }),
+      get: () => wireJob({ total_count: 150 }),
+    })
+
+    fireEvent.click(checkbox('Select Ada'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+
+    const run = (await screen.findByRole('button', { name: 'Run on 150 people' })) as HTMLButtonElement
+
+    expect(screen.getByText('This cannot be undone.')).toBeTruthy()
+    expect(run.disabled).toBe(true)
+
+    setInputValue(screen.getByRole('textbox', { name: 'Type 150 to confirm' }), '15')
+    expect(run.disabled).toBe(true)
+
+    setInputValue(screen.getByRole('textbox', { name: 'Type 150 to confirm' }), '150')
+    await waitFor(() => {
+      expect(run.disabled).toBe(false)
+    })
+
+    fireEvent.click(run)
+
+    await waitFor(() => {
+      expect(posts.some((post) => post.path === '/bulk-actions')).toBe(true)
+    })
+  })
+
+  it('does not ask for a typed count at 100 records or fewer', async () => {
+    setup({
+      list: catalogStub([DELETE]),
+      post: () => ({ count: 2, over_limit: false }),
+    })
+
+    fireEvent.click(checkbox(PAGE_BOX))
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+
+    const run = (await screen.findByRole('button', { name: 'Run on 2 people' })) as HTMLButtonElement
+
+    expect(run.disabled).toBe(false)
+    expect(screen.queryByRole('textbox', { name: /to confirm/ })).toBeNull()
+  })
+
+  it('polls the job to its end and lists the records that failed', async () => {
+    let reads = 0
+    const finished = wireJob({
+      status: 'completed_with_errors',
+      processed_count: 2,
+      succeeded_count: 1,
+      failed_count: 1,
+      failures: [
+        { record_id: 'per_2', record_name: 'Grace', code: 'conflict', message: 'Blocked by 3 Positions' },
+      ],
+      finished_at: '2026-12-03T00:00:05.000Z',
+    })
+
+    setup({
+      list: catalogStub([DELETE]),
+      post: (path) => (path === '/bulk-actions/preview' ? { count: 2, over_limit: false } : wireJob()),
+      get: (path) => {
+        if (path !== '/bulk-actions/bjob_1') {
+          throw new Error(`Unexpected get ${path}`)
+        }
+
+        reads += 1
+
+        return reads === 1 ? wireJob({ status: 'running', processed_count: 1, succeeded_count: 1 }) : finished
+      },
+    })
+
+    fireEvent.click(checkbox(PAGE_BOX))
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Run on 2 people' }))
+
+    const progress = await screen.findByRole('region', { name: 'Delete progress' })
+
+    // The job holds its own records now, so the ticks are gone.
+    expect(checkbox('Select Ada').checked).toBe(false)
+    expect(within(progress).getByRole('button', { name: 'Cancel' })).toBeTruthy()
+
+    await waitFor(
+      () => {
+        expect(within(progress).getByText('Done, with some failures')).toBeTruthy()
+      },
+      { timeout: 4000 },
+    )
+
+    expect(within(progress).getByText(/2 of 2 processed/)).toBeTruthy()
+    expect(within(progress).getByText('Grace')).toBeTruthy()
+    expect(within(progress).getByText(/Blocked by 3 Positions/)).toBeTruthy()
+    expect(within(progress).queryByRole('button', { name: 'Cancel' })).toBeNull()
+
+    const readsAtEnd = reads
+
+    await new Promise((resolve) => {
+      setTimeout(resolve, 1500)
+    })
+
+    // Polling stopped at the final status.
+    expect(reads).toBe(readsAtEnd)
+  })
+
+  it('shows the server’s own words when the create is refused', async () => {
+    setup({
+      list: catalogStub([DELETE]),
+      post: (path) => {
+        if (path === '/bulk-actions/preview') {
+          return { count: 2, over_limit: false }
+        }
+
+        throw new ApiError(403, 'forbidden', 'This connection needs the people:delete scope')
+      },
+    })
+
+    fireEvent.click(checkbox(PAGE_BOX))
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Run on 2 people' }))
+
+    expect(await screen.findByText('This connection needs the people:delete scope')).toBeTruthy()
+    // The selection stays, so the reader can choose something else.
+    expect(checkbox('Select Ada').checked).toBe(true)
+  })
+})

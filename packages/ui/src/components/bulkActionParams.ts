@@ -1,0 +1,264 @@
+import { EVENT_STATUS_LABELS, RECORD_TARGET_TYPES, TAG_TARGET_TYPES } from '@kelpie/schemas'
+import type {
+  BulkActionCatalogEntry,
+  BulkActionTargetType,
+  PipelineKind,
+  RecordTargetType,
+  TagTargetType,
+} from '@kelpie/schemas'
+
+import { labelize } from '../pages/fields.ts'
+
+/**
+ * How the form for a bulk action's params is drawn.
+ *
+ * The catalog gives each action's params as JSON Schema. The form is built
+ * from a small table keyed by param name rather than by a general JSON Schema
+ * renderer: the params come from the record types' own update bodies, so a
+ * name such as `owner_id` or `stage_id` already says which of the app's
+ * pickers it needs, and a picker is what a person expects, not a raw text box
+ * for an id. The schema still decides the details the table cannot know: the
+ * values of an enum, and whether a field may be cleared.
+ *
+ * A param the table does not know, or whose schema does not have the shape
+ * its kind needs, makes the whole action unrenderable. The menu leaves such an
+ * action out rather than showing a form that cannot be filled in.
+ */
+
+type ParamKind = 'tags' | 'member' | 'stage' | 'list' | 'date' | 'text' | 'enum' | 'boolean'
+
+interface ParamSpec {
+  readonly kind: ParamKind
+  readonly label: string
+}
+
+const PARAM_SPECS: Readonly<Record<string, ParamSpec>> = {
+  tags: { kind: 'tags', label: 'Tags' },
+  owner_id: { kind: 'member', label: 'Owner' },
+  stage_id: { kind: 'stage', label: 'Stage' },
+  list_id: { kind: 'list', label: 'List' },
+  expected_close: { kind: 'date', label: 'Expected close' },
+  next_touchpoint: { kind: 'date', label: 'Next touchpoint' },
+  relationship: { kind: 'enum', label: 'Relationship warmth' },
+  influence: { kind: 'enum', label: 'Influence' },
+  preferred_channel: { kind: 'enum', label: 'Preferred channel' },
+  stage: { kind: 'enum', label: 'Stage' },
+  account_type: { kind: 'enum', label: 'Account type' },
+  icp_fit: { kind: 'enum', label: 'ICP fit' },
+  status: { kind: 'enum', label: 'Status' },
+  do_not_contact: { kind: 'boolean', label: 'Do not contact' },
+  industry: { kind: 'text', label: 'Industry' },
+  kind: { kind: 'text', label: 'Kind' },
+  pass_reason: { kind: 'text', label: 'Pass reason' },
+}
+
+/** Enum labels the UI already shows elsewhere, by `type.param`. Others are labelized. */
+const ENUM_LABELS: Readonly<Record<string, Readonly<Record<string, string>>>> = {
+  'event.status': EVENT_STATUS_LABELS,
+}
+
+const PIPELINE_OF: Partial<Readonly<Record<BulkActionTargetType, PipelineKind>>> = {
+  deal: 'deal',
+  opportunity: 'opportunity',
+  partnership: 'partnership',
+  raise: 'raise',
+  enquiry: 'enquiry',
+}
+
+export interface EnumOption {
+  readonly value: string
+  readonly label: string
+}
+
+interface FieldBase {
+  readonly name: string
+  readonly label: string
+}
+
+export type ParamField =
+  | (FieldBase & { readonly kind: 'tags'; readonly tagType: TagTargetType })
+  | (FieldBase & { readonly kind: 'member'; readonly nullable: boolean })
+  | (FieldBase & { readonly kind: 'stage'; readonly pipeline: PipelineKind })
+  | (FieldBase & { readonly kind: 'list'; readonly listType: RecordTargetType })
+  | (FieldBase & { readonly kind: 'date'; readonly nullable: boolean })
+  | (FieldBase & { readonly kind: 'text'; readonly nullable: boolean })
+  | (FieldBase & { readonly kind: 'enum'; readonly options: readonly EnumOption[] })
+  | (FieldBase & { readonly kind: 'boolean' })
+
+/**
+ * What a field holds while the form is open. `''` and an empty list are
+ * "not chosen yet". `null` is "clear this field", offered only where the
+ * schema allows null.
+ */
+export type ParamValue = string | boolean | null | readonly string[]
+
+export type ParamValues = Readonly<Record<string, ParamValue>>
+
+type JsonSchema = Readonly<Record<string, unknown>>
+
+function isSchema(value: unknown): value is JsonSchema {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
+/** The non-null shapes a property allows, and whether it allows null. */
+function variantsOf(property: JsonSchema): { readonly core: readonly JsonSchema[]; readonly nullable: boolean } {
+  const all = Array.isArray(property.anyOf) ? property.anyOf.filter(isSchema) : [property]
+
+  return {
+    core: all.filter((variant) => variant.type !== 'null'),
+    nullable: all.some((variant) => variant.type === 'null'),
+  }
+}
+
+function isStringArray(value: unknown): value is readonly string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}
+
+function isTagType(targetType: BulkActionTargetType): targetType is TagTargetType {
+  return (TAG_TARGET_TYPES as readonly string[]).includes(targetType)
+}
+
+function isRecordType(targetType: BulkActionTargetType): targetType is RecordTargetType {
+  return (RECORD_TARGET_TYPES as readonly string[]).includes(targetType)
+}
+
+function fieldFor(
+  name: string,
+  property: JsonSchema,
+  targetType: BulkActionTargetType,
+): ParamField | undefined {
+  const spec = PARAM_SPECS[name]
+  const { core, nullable } = variantsOf(property)
+  const shape = core.length === 1 ? core[0] : undefined
+
+  if (spec === undefined || shape === undefined) {
+    return undefined
+  }
+
+  const base = { name, label: spec.label }
+  const isString = shape.type === 'string'
+
+  switch (spec.kind) {
+    case 'tags': {
+      const items = isSchema(shape.items) ? shape.items : undefined
+
+      return shape.type === 'array' && items?.type === 'string' && !nullable && isTagType(targetType)
+        ? { ...base, kind: 'tags', tagType: targetType }
+        : undefined
+    }
+    case 'member':
+      return isString ? { ...base, kind: 'member', nullable } : undefined
+    case 'stage': {
+      const pipeline = PIPELINE_OF[targetType]
+
+      return isString && !nullable && pipeline !== undefined ? { ...base, kind: 'stage', pipeline } : undefined
+    }
+    case 'list':
+      return isString && !nullable && isRecordType(targetType)
+        ? { ...base, kind: 'list', listType: targetType }
+        : undefined
+    case 'date':
+      return isString ? { ...base, kind: 'date', nullable } : undefined
+    case 'text':
+      return isString && shape.enum === undefined ? { ...base, kind: 'text', nullable } : undefined
+    case 'enum': {
+      if (!isString || nullable || !isStringArray(shape.enum)) {
+        return undefined
+      }
+
+      const labels = ENUM_LABELS[`${targetType}.${name}`] ?? {}
+
+      return {
+        ...base,
+        kind: 'enum',
+        options: shape.enum.map((value) => ({ value, label: labels[value] ?? labelize(value) })),
+      }
+    }
+    case 'boolean':
+      return shape.type === 'boolean' && !nullable ? { ...base, kind: 'boolean' } : undefined
+  }
+}
+
+/**
+ * The form fields for an action's params, or undefined when the UI cannot
+ * draw one of them. An action with no params has no fields.
+ */
+export function paramFieldsFor(
+  entry: BulkActionCatalogEntry,
+  targetType: BulkActionTargetType,
+): readonly ParamField[] | undefined {
+  const schema = entry.paramsSchema
+
+  if (schema.type !== 'object') {
+    return undefined
+  }
+
+  const properties = isSchema(schema.properties) ? schema.properties : {}
+  const fields: ParamField[] = []
+
+  for (const [name, property] of Object.entries(properties)) {
+    const field = isSchema(property) ? fieldFor(name, property, targetType) : undefined
+
+    if (field === undefined) {
+      return undefined
+    }
+
+    fields.push(field)
+  }
+
+  return fields
+}
+
+/** Every field starts unchosen, except a checkbox, which has no third state. */
+export function initialParamValues(fields: readonly ParamField[]): ParamValues {
+  return Object.fromEntries(
+    fields.map((field): [string, ParamValue] => [
+      field.name,
+      field.kind === 'tags' ? [] : field.kind === 'boolean' ? false : '',
+    ]),
+  )
+}
+
+/** The params to send, or undefined while a required field is still empty. */
+export function paramsFromValues(
+  fields: readonly ParamField[],
+  values: ParamValues,
+): Readonly<Record<string, unknown>> | undefined {
+  const params: Record<string, unknown> = {}
+
+  for (const field of fields) {
+    const value = values[field.name]
+
+    if (value === null && 'nullable' in field && field.nullable) {
+      params[field.name] = null
+      continue
+    }
+
+    if (field.kind === 'boolean') {
+      if (typeof value !== 'boolean') return undefined
+      params[field.name] = value
+      continue
+    }
+
+    if (field.kind === 'tags') {
+      if (!Array.isArray(value) || value.length === 0) return undefined
+      params[field.name] = value
+      continue
+    }
+
+    if (typeof value !== 'string' || value.trim().length === 0) {
+      return undefined
+    }
+
+    params[field.name] = field.kind === 'text' ? value.trim() : value
+  }
+
+  return params
+}
+
+/** True when the action takes no params, so its count can be read without asking for any. */
+export function takesNoParams(entry: BulkActionCatalogEntry): boolean {
+  const required = entry.paramsSchema.required
+
+  return !Array.isArray(required) || required.length === 0
+}

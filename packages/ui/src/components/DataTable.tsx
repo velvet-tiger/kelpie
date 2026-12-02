@@ -31,6 +31,20 @@ export interface EmptyStateAction {
   readonly onClick: () => void
 }
 
+/**
+ * Row checkboxes for bulk actions. A table that passes none has no checkbox
+ * column. The state lives with the caller (`useBulkSelection`), so paging and
+ * a filter change are the caller's to decide.
+ */
+export interface DataTableSelection<TRow> {
+  readonly isSelected: (id: string) => boolean
+  readonly onToggle: (id: string) => void
+  /** Ticks or unticks every row the table is showing. */
+  readonly onTogglePage: (ids: readonly string[], selected: boolean) => void
+  /** Names a row for its checkbox's label, such as the record's name. */
+  readonly rowLabel: (row: TRow) => string
+}
+
 export interface DataTableProps<TRow> {
   readonly columns: readonly Column<TRow>[]
   readonly rows?: readonly TRow[] | undefined
@@ -52,6 +66,7 @@ export interface DataTableProps<TRow> {
    * a stored preference outliving a rename should hide only what it recognises.
    */
   readonly visibleColumnKeys?: readonly string[] | undefined
+  readonly selection?: DataTableSelection<TRow> | undefined
 }
 
 type SortDirection = 'asc' | 'desc'
@@ -120,6 +135,7 @@ export function DataTable<TRow>({
   sort,
   onSortChange,
   visibleColumnKeys,
+  selection,
 }: DataTableProps<TRow>): React.JSX.Element {
   const flatRows = groups === undefined ? (rows ?? []) : groups.flatMap((group) => group.rows)
   const displayedColumns =
@@ -171,6 +187,15 @@ export function DataTable<TRow>({
       <table className="w-full border-collapse text-left text-[13px]">
         <thead>
           <tr className="border-b border-border">
+            {selection !== undefined && (
+              <th className="w-8 px-3 py-2">
+                <PageCheckbox
+                  ids={flatRows.map(getRowId)}
+                  isSelected={selection.isSelected}
+                  onTogglePage={selection.onTogglePage}
+                />
+              </th>
+            )}
             {displayedColumns.map((column) => {
               const field = sortFieldOf(column)
               const direction = directionOf(sort, field)
@@ -208,8 +233,10 @@ export function DataTable<TRow>({
                 <DataRow
                   key={getRowId(row)}
                   row={row}
+                  rowId={getRowId(row)}
                   columns={displayedColumns}
                   onRowClick={onRowClick}
+                  selection={selection}
                 />
               ))
             : displayedGroups.map((group) => (
@@ -219,6 +246,7 @@ export function DataTable<TRow>({
                   columns={displayedColumns}
                   onRowClick={onRowClick}
                   getRowId={getRowId}
+                  selection={selection}
                 />
               ))}
         </tbody>
@@ -233,21 +261,57 @@ export function DataTable<TRow>({
   )
 }
 
+/**
+ * Ticks every row on screen. Indeterminate when only some are ticked, so a
+ * click from that state ticks the rest rather than clearing what was chosen.
+ */
+function PageCheckbox({
+  ids,
+  isSelected,
+  onTogglePage,
+}: {
+  readonly ids: readonly string[]
+  readonly isSelected: (id: string) => boolean
+  readonly onTogglePage: (ids: readonly string[], selected: boolean) => void
+}): React.JSX.Element {
+  const ticked = ids.filter(isSelected).length
+  const all = ids.length > 0 && ticked === ids.length
+
+  return (
+    <input
+      type="checkbox"
+      aria-label="Select all rows on this page"
+      checked={all}
+      ref={(input) => {
+        if (input !== null) {
+          input.indeterminate = ticked > 0 && !all
+        }
+      }}
+      onChange={() => {
+        onTogglePage(ids, !all)
+      }}
+      className="h-3.5 w-3.5 rounded border-border text-accent focus:ring-accent"
+    />
+  )
+}
+
 function GroupRows<TRow>({
   group,
   columns,
   onRowClick,
   getRowId,
+  selection,
 }: {
   readonly group: DataTableGroup<TRow>
   readonly columns: readonly Column<TRow>[]
   readonly onRowClick?: ((row: TRow) => void) | undefined
   readonly getRowId: (row: TRow) => string
+  readonly selection?: DataTableSelection<TRow> | undefined
 }): React.JSX.Element {
   return (
     <>
       <tr className="border-b border-border bg-surface-sunken/60">
-        <td colSpan={columns.length} className="px-3 py-1.5">
+        <td colSpan={columns.length + (selection === undefined ? 0 : 1)} className="px-3 py-1.5">
           <span className="inline-flex items-center gap-2">
             {group.label}
             <span className="font-mono text-[11px] text-ink-faint">{group.rows.length}</span>
@@ -255,7 +319,14 @@ function GroupRows<TRow>({
         </td>
       </tr>
       {group.rows.map((row) => (
-        <DataRow key={getRowId(row)} row={row} columns={columns} onRowClick={onRowClick} />
+        <DataRow
+          key={getRowId(row)}
+          row={row}
+          rowId={getRowId(row)}
+          columns={columns}
+          onRowClick={onRowClick}
+          selection={selection}
+        />
       ))}
     </>
   )
@@ -263,21 +334,47 @@ function GroupRows<TRow>({
 
 function DataRow<TRow>({
   row,
+  rowId,
   columns,
   onRowClick,
+  selection,
 }: {
   readonly row: TRow
+  readonly rowId: string
   readonly columns: readonly Column<TRow>[]
   readonly onRowClick?: ((row: TRow) => void) | undefined
+  readonly selection?: DataTableSelection<TRow> | undefined
 }): React.JSX.Element {
+  const selected = selection?.isSelected(rowId) ?? false
+
   return (
     <tr
       onClick={() => onRowClick?.(row)}
       className={[
         'border-b border-border last:border-0 transition-colors',
+        selected ? 'bg-accent-soft/40' : '',
         onRowClick === undefined ? '' : 'cursor-pointer hover:bg-surface-sunken/70',
       ].join(' ')}
     >
+      {selection !== undefined && (
+        // The cell swallows the click, so a near miss on the box does not open the record.
+        <td
+          className="w-8 px-3 py-2"
+          onClick={(event) => {
+            event.stopPropagation()
+          }}
+        >
+          <input
+            type="checkbox"
+            aria-label={`Select ${selection.rowLabel(row)}`}
+            checked={selected}
+            onChange={() => {
+              selection.onToggle(rowId)
+            }}
+            className="h-3.5 w-3.5 rounded border-border text-accent focus:ring-accent"
+          />
+        </td>
+      )}
       {columns.map((column) => (
         <td key={column.key} className={`px-3 py-2 text-ink ${column.className ?? ''}`}>
           {column.render(row)}
