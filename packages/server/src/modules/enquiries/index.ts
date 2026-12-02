@@ -13,6 +13,7 @@ import {
   tagsThrough,
   targetNames,
 } from '../bulkActionTargets.ts'
+import { registerEnquiriesBulkActions } from './bulkActions.ts'
 import { enquiriesEvents } from './events.ts'
 import { mountEnquiriesRoutes } from './routes.ts'
 import * as schema from './schema.ts'
@@ -90,6 +91,8 @@ export function createEnquiriesModule(migrationsDirectory: string): KelpieModule
           owner: ownerThrough(service),
         },
       })
+
+      registerEnquiriesBulkActions(context.bulkActions, context.db, service)
 
       return Promise.resolve()
     },

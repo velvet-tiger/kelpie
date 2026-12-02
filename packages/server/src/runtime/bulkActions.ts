@@ -129,6 +129,13 @@ export interface BulkActionDefinition<Params> {
   readonly role?: MemberRole
   /** Shown with a confirmation in the UI. */
   readonly destructive: boolean
+  /**
+   * A rule on the caller that role and scopes cannot say, such as "only a
+   * signed-in member". Answers why the caller may not run the action, or
+   * null. Read with the role and scopes, so the catalog hides the action
+   * and a create or a running job refuses it the same way.
+   */
+  readonly refuses?: (actor: Actor) => string | null
   /** Narrows `targetTypes` by what a target offers, such as a capability. */
   readonly appliesTo?: (target: BulkActionTarget) => boolean
   /**
@@ -165,6 +172,8 @@ export interface BulkAction {
   /** For the catalog's JSON Schema. */
   readonly paramsSchema: ZodType
   appliesTo(target: BulkActionTarget): boolean
+  /** Why the caller may not run it beyond role and scopes, or null. */
+  refuses(actor: Actor): string | null
   /** @throws AppError 422 when the params fail the action's schema. */
   parseParams(rawParams: unknown): unknown
   check(actor: Actor, targetType: BulkActionTargetType, rawParams: unknown): Promise<void>
@@ -260,6 +269,7 @@ function eraseAction<Params>(
     appliesTo: (target) =>
       definition.targetTypes.includes(target.targetType) &&
       (definition.appliesTo === undefined || definition.appliesTo(target)),
+    refuses: (actor) => (definition.refuses === undefined ? null : definition.refuses(actor)),
     parseParams,
     check: async (actor, targetType, rawParams) => {
       const params = parseParams(rawParams)

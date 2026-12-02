@@ -14,6 +14,7 @@ import {
   tagsThrough,
   targetNames,
 } from '../bulkActionTargets.ts'
+import { registerEventsBulkActions } from './bulkActions.ts'
 import { createAttendancesService } from './attendances.ts'
 import { crmEventsCatalog } from './catalog.ts'
 import { mountEventsRoutes } from './routes.ts'
@@ -126,6 +127,8 @@ export function createEventsModule(migrationsDirectory: string): KelpieModule {
           remove: (actor, id) => attendances.remove(actor, id),
         },
       })
+
+      registerEventsBulkActions(context.bulkActions, { events, attendances })
 
       return Promise.resolve()
     },

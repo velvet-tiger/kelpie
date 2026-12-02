@@ -10,6 +10,7 @@ import {
   existingTargetIds,
   targetNames,
 } from '../bulkActionTargets.ts'
+import { registerHiringBulkActions } from './bulkActions.ts'
 import { createCandidatesService } from './candidates.ts'
 import { hiringEvents } from './events.ts'
 import { createRolesService } from './roles.ts'
@@ -89,6 +90,8 @@ export function createHiringModule(migrationsDirectory: string): KelpieModule {
           remove: (actor, id) => hiring.candidates.remove(actor, id),
         },
       })
+
+      registerHiringBulkActions(context.bulkActions, hiring.candidates)
 
       return Promise.resolve()
     },

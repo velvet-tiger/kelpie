@@ -26,6 +26,7 @@ import {
   tagsThrough,
   targetNames,
 } from '../bulkActionTargets.ts'
+import { registerPeopleBulkActions } from './bulkActions.ts'
 import { peopleEvents } from './events.ts'
 import * as repository from './repository.ts'
 import type { PersonRecord } from './repository.ts'
@@ -96,6 +97,8 @@ export function createPeopleModule(migrationsDirectory: string): KelpieModule {
           tags: tagsThrough(service),
         },
       })
+
+      registerPeopleBulkActions(context.bulkActions, service)
 
       return Promise.resolve()
     },

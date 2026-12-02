@@ -63,6 +63,12 @@ export function refusalFor(actor: Actor, target: BulkActionTarget, action: BulkA
     return new AppError('forbidden', `This action needs the ${action.role} role`)
   }
 
+  const refused = action.refuses(actor)
+
+  if (refused !== null) {
+    return new AppError('forbidden', refused)
+  }
+
   const missing = bulkActionScopesFor(target, action).find((scope) => !hasApiKeyScope(actor, scope))
 
   if (missing !== undefined) {

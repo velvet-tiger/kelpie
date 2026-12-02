@@ -1,18 +1,26 @@
-import type { BulkActionTargetType } from '@kelpie/schemas'
+import type { BulkActionTargetType, PipelineKind } from '@kelpie/schemas'
 import { and, eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 
 import type { Actor } from '../lib/actor.ts'
 import { requireWorkspaceId } from '../lib/actor.ts'
+import { AppError } from '../lib/errors.ts'
 import { MAX_FILTER_IDS } from '../lib/http.ts'
 import { MAX_SHORT_TEXT_LENGTH } from '../lib/fieldLimits.ts'
 import { MAX_PAGE_SIZE } from '../lib/pagination.ts'
 import type { ListQueryParameters, Page } from '../lib/pagination.ts'
-import type { BulkOwnerCapability, BulkTagsCapability } from '../runtime/bulkActions.ts'
+import type {
+  BulkActionDefinition,
+  BulkOwnerCapability,
+  BulkRecordOutcome,
+  BulkTagsCapability,
+} from '../runtime/bulkActions.ts'
 import type { Queryable } from '../runtime/transaction.ts'
 import { decisions } from './decisions/schema.ts'
+import * as pipelineRepository from './pipelines/repository.ts'
 import { planItems } from './plans/schema.ts'
 import { isRecordTargetType, missingTargets, resolveTargetNames } from './recordTargets.ts'
+import * as workspaceRepository from './workspace/repository.ts'
 
 /**
  * Pieces each record module uses to register its bulk-action target
@@ -163,4 +171,169 @@ export function ownerThrough(service: OwnedService): BulkOwnerCapability {
       await service.update(actor, id, { ownerId })
     },
   }
+}
+
+const NOT_FOUND: BulkRecordOutcome = { result: 'skipped', reason: 'not_found' }
+const UNCHANGED: BulkRecordOutcome = { result: 'skipped', reason: 'unchanged' }
+
+/** Runs `step`, answering `not_found` when the record went away since the job was created. */
+export async function unlessGone(step: () => Promise<BulkRecordOutcome>): Promise<BulkRecordOutcome> {
+  try {
+    return await step()
+  } catch (error: unknown) {
+    if (error instanceof AppError && error.code === 'not_found') {
+      return NOT_FOUND
+    }
+
+    throw error
+  }
+}
+
+/** What a module states to get an action that sets fields on one type of record. */
+export interface SetFieldActionSpec<Params, View> {
+  readonly key: string
+  readonly label: string
+  readonly targetType: BulkActionTargetType
+  /** Built from the type's own update body, so the wire and the action cannot drift. */
+  readonly params: z.ZodType<Params>
+  readonly destructive?: boolean
+  readonly refuses?: (actor: Actor) => string | null
+  readonly check?: (actor: Actor, params: Params) => Promise<void>
+  /** The record as the service answers it. */
+  readonly get: (actor: Actor, id: string) => Promise<View>
+  /** True when the record already holds what the params ask for. */
+  readonly isSet: (view: View, params: Params) => boolean
+  /** The change, through the service's own update or action. */
+  readonly write: (actor: Actor, id: string, params: Params) => Promise<unknown>
+}
+
+/**
+ * An action that changes fields of one record type through its service.
+ * A record that already holds the value is `skipped`, so a rerun changes
+ * nothing twice, and one that is gone is `skipped` as `not_found`.
+ */
+export function setFieldAction<Params, View>(spec: SetFieldActionSpec<Params, View>): BulkActionDefinition<Params> {
+  const check = spec.check
+
+  return {
+    key: spec.key,
+    label: spec.label,
+    targetTypes: [spec.targetType],
+    params: spec.params,
+    scope: 'write',
+    destructive: spec.destructive ?? false,
+    ...(spec.refuses === undefined ? {} : { refuses: spec.refuses }),
+    ...(check === undefined ? {} : { check: (actor: Actor, _targetType: BulkActionTargetType, params: Params) => check(actor, params) }),
+    run: (actor, _targetType, recordId, params) =>
+      unlessGone(async () => {
+        if (spec.isSet(await spec.get(actor, recordId), params)) return UNCHANGED
+
+        await spec.write(actor, recordId, params)
+        return { result: 'succeeded' }
+      }),
+  }
+}
+
+/**
+ * Finds a stage of one pipeline, so a stage move names a bad stage once at
+ * create, not once per record.
+ *
+ * @throws AppError 404 when no such stage is in the workspace, 422 when it
+ *   belongs to another pipeline. The wording a single stage move uses.
+ */
+export async function requirePipelineStage(
+  db: Queryable,
+  actor: Actor,
+  kind: PipelineKind,
+  stageId: string,
+): Promise<pipelineRepository.PipelineStageRecord> {
+  const stage = await pipelineRepository.findStage(db, requireWorkspaceId(actor), stageId)
+
+  if (stage === undefined) {
+    throw AppError.notFound('Pipeline stage not found')
+  }
+
+  if (stage.kind !== kind) {
+    throw AppError.validationFailed(`That stage is not part of the ${kind} pipeline`, [
+      { field: 'stage_id', message: `It belongs to the ${stage.kind} pipeline` },
+    ])
+  }
+
+  return stage
+}
+
+/**
+ * The pipeline's first stage with this slug, for an action named after a
+ * seeded stage ("passed", "closed"). Stages are the workspace's to rename,
+ * so a pipeline without one answers 422 at create.
+ */
+export async function requireStageWithSlug(
+  db: Queryable,
+  actor: Actor,
+  kind: PipelineKind,
+  slug: string,
+): Promise<pipelineRepository.PipelineStageRecord> {
+  const stages = await pipelineRepository.listStagesOfKind(db, requireWorkspaceId(actor), kind)
+  const stage = stages.find((row) => row.slug === slug)
+
+  if (stage === undefined) {
+    throw AppError.validationFailed(`The ${kind} pipeline has no "${slug}" stage`, [
+      { field: 'stage', message: `Add a stage with the slug "${slug}"` },
+    ])
+  }
+
+  return stage
+}
+
+/** The pipeline's first closed stage, where a single close or a conversion puts a record. */
+export async function requireFirstClosedStage(
+  db: Queryable,
+  actor: Actor,
+  kind: PipelineKind,
+): Promise<pipelineRepository.PipelineStageRecord> {
+  const stages = await pipelineRepository.listStagesOfKind(db, requireWorkspaceId(actor), kind)
+  const stage = stages.find((row) => !row.open)
+
+  if (stage === undefined) {
+    throw AppError.validationFailed(`The ${kind} pipeline has no closed stage`, [
+      { field: 'stage', message: 'Add a stage that is not open' },
+    ])
+  }
+
+  return stage
+}
+
+/** @throws AppError 404 when `memberId` is not a member of the actor's workspace. */
+export async function requireTeamMember(db: Queryable, actor: Actor, memberId: string | null): Promise<void> {
+  if (memberId === null) return
+
+  const member = await workspaceRepository.findMember(db, requireWorkspaceId(actor), memberId)
+  if (member === undefined) throw AppError.notFound('Team member not found')
+}
+
+/** What a pipeline module states to get its "move to stage" action. */
+export interface StageMoveSpec {
+  readonly db: Queryable
+  readonly key: string
+  readonly targetType: BulkActionTargetType
+  readonly kind: PipelineKind
+  readonly params: z.ZodType<{ readonly stage_id: string }>
+  readonly get: (actor: Actor, id: string) => Promise<{ readonly stageId: string }>
+  readonly write: (actor: Actor, id: string, stageId: string) => Promise<unknown>
+}
+
+/** Moves records to one stage of their own pipeline, won and lost included. */
+export function stageMoveAction(spec: StageMoveSpec): BulkActionDefinition<{ readonly stage_id: string }> {
+  return setFieldAction({
+    key: spec.key,
+    label: 'Move to stage',
+    targetType: spec.targetType,
+    params: spec.params,
+    check: async (actor, params) => {
+      await requirePipelineStage(spec.db, actor, spec.kind, params.stage_id)
+    },
+    get: spec.get,
+    isSet: (view, params) => view.stageId === params.stage_id,
+    write: (actor, id, params) => spec.write(actor, id, params.stage_id),
+  })
 }

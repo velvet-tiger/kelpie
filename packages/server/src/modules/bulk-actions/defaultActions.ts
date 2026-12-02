@@ -13,6 +13,7 @@ import type { TransactionScope } from '../../runtime/transaction.ts'
 import { addListMemberByTarget, removeListMemberByTarget } from '../lists/index.ts'
 import * as listsRepository from '../lists/repository.ts'
 import { typeMismatch } from '../lists/service.ts'
+import { unlessGone } from '../bulkActionTargets.ts'
 import { isRecordTargetType } from '../recordTargets.ts'
 import * as workspaceRepository from '../workspace/repository.ts'
 
@@ -49,19 +50,6 @@ const TAGGED_TYPES: readonly BulkActionTargetType[] = [
 ]
 
 const OWNED_TYPES: readonly BulkActionTargetType[] = ['deal', 'opportunity', 'partnership', 'raise', 'enquiry', 'event']
-
-/** Runs `step`, answering `not_found` when the record went away since the job was created. */
-async function unlessGone(step: () => Promise<BulkRecordOutcome>): Promise<BulkRecordOutcome> {
-  try {
-    return await step()
-  } catch (error: unknown) {
-    if (error instanceof AppError && error.code === 'not_found') {
-      return NOT_FOUND
-    }
-
-    throw error
-  }
-}
 
 function targetOf(registry: BulkActionRegistry, targetType: BulkActionTargetType): BulkActionTarget {
   const target = registry.findTarget(targetType)

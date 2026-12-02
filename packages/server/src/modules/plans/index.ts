@@ -10,6 +10,7 @@ import {
   existingTargetIds,
   targetNames,
 } from '../bulkActionTargets.ts'
+import { registerPlansBulkActions } from './bulkActions.ts'
 import { plansEvents } from './events.ts'
 import { mountPlansRoutes } from './routes.ts'
 import * as schema from './schema.ts'
@@ -78,6 +79,8 @@ export function createPlansModule(migrationsDirectory: string): KelpieModule {
           remove: (actor, id) => service.remove(actor, id),
         },
       })
+
+      registerPlansBulkActions(context.bulkActions, context.db, service)
 
       return Promise.resolve()
     },

@@ -11,6 +11,7 @@ import {
   tagsThrough,
   targetNames,
 } from '../bulkActionTargets.ts'
+import { registerCompaniesBulkActions } from './bulkActions.ts'
 import { companiesEvents } from './events.ts'
 import { mountCompaniesRoutes } from './routes.ts'
 import * as schema from './schema.ts'
@@ -81,6 +82,8 @@ export function createCompaniesModule(migrationsDirectory: string): KelpieModule
           tags: tagsThrough(service),
         },
       })
+
+      registerCompaniesBulkActions(context.bulkActions, service)
 
       return Promise.resolve()
     },
