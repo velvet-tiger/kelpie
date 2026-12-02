@@ -56,8 +56,18 @@ export const API_KEY_OBJECT_DATA_RESOURCES = [
   'forms',
 ] as const
 
-/** Read-only object-data surfaces. */
-export const API_KEY_OBJECT_READ_ONLY_RESOURCES = ['activities', 'search', 'dashboard', 'tags'] as const
+/**
+ * Read-only object-data surfaces.
+ *
+ * `bulk_actions` is the bulk job resource. Starting a job is a `POST`, but
+ * the job itself holds nothing a write changes: what changes is the records
+ * it runs on, and each needs its own scope (`people:write`,
+ * `deals:delete`, ...), which the service checks for the job's type. So
+ * `bulk_actions:read` lets a credential use bulk jobs at all, and the records'
+ * own scopes decide what it may do with them. A write scope here would be a
+ * second gate that guards nothing the record scopes do not.
+ */
+export const API_KEY_OBJECT_READ_ONLY_RESOURCES = ['activities', 'search', 'dashboard', 'tags', 'bulk_actions'] as const
 
 /** Object configuration (schema-ish admin). */
 export const API_KEY_OBJECT_CONFIG_RESOURCES = [
@@ -245,6 +255,7 @@ export const API_KEY_SCOPE_LABELS: Readonly<Record<ApiKeyScope, string>> = {
   'search:read': 'Search (read)',
   'dashboard:read': 'Dashboard (read)',
   'tags:read': 'Tags (read)',
+  'bulk_actions:read': 'Bulk actions (read)',
   'custom_fields:read': 'Custom fields (read)',
   'custom_fields:write': 'Custom fields (write)',
   'pipeline_stages:read': 'Pipeline stages (read)',

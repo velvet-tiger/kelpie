@@ -20,6 +20,8 @@ import { isTransientTransactionFailure } from '../lib/database.ts'
 import { AppError, describeThrown, describeValidationIssue, toErrorDetails } from '../lib/errors.ts'
 import type { JobRegistry } from '../lib/jobs.ts'
 import type { Logger } from '../lib/logger.ts'
+import { bindBulkActionRegistry, createBulkActionStore } from './bulkActions.ts'
+import type { BulkActionStore } from './bulkActions.ts'
 import { createEntitlementRegistry, requireCapability } from './entitlements.ts'
 import type { EntitlementRegistry } from './entitlements.ts'
 import { createEventBus } from './events.ts'
@@ -623,6 +625,7 @@ interface Accumulator {
   readonly mcpTools: McpTool[]
   readonly routeScopeRules: RouteScopeRule[]
   readonly agentDispatchers: Map<string, AgentDispatcher>
+  readonly bulkActions: BulkActionStore
   mcpAuthorization?: { readonly value: McpAuthorization; readonly installedBy: string }
 }
 
@@ -1028,6 +1031,8 @@ function createModuleContext(
       accumulator.schemas.push({ moduleId: module.id, tables, migrationsDir })
     },
 
+    bulkActions: bindBulkActionRegistry(accumulator.bulkActions, module.id, module.structural === true),
+
     agentDispatch: {
       provide(dispatcher) {
         if (accumulator.agentDispatchers.has(module.id)) {
@@ -1172,6 +1177,7 @@ export async function registerModules(options: ModuleRuntimeOptions): Promise<Mo
     mcpTools: [],
     routeScopeRules: [],
     agentDispatchers: new Map(),
+    bulkActions: createBulkActionStore(),
   }
   const moduleCatalog: readonly ModuleCatalogEntry[] = ordered.map((module) => ({
     id: module.id,

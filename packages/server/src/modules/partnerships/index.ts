@@ -1,7 +1,18 @@
+import { z } from 'zod'
+
 import type { KelpieModule } from '../../runtime/module.ts'
 import { createActivityRecorder } from '../activities/index.ts'
 import { createConversionsFromContext } from '../conversions/index.ts'
 import { createCustomFieldValues } from '../custom-fields/index.ts'
+import {
+  bulkIdFilter,
+  bulkTermFilter,
+  collectListIds,
+  existingTargetIds,
+  ownerThrough,
+  tagsThrough,
+  targetNames,
+} from '../bulkActionTargets.ts'
 import { partnershipsEvents } from './events.ts'
 import { mountPartnershipsRoutes } from './routes.ts'
 import * as schema from './schema.ts'
@@ -43,6 +54,41 @@ export function createPartnershipsModule(migrationsDirectory: string): KelpieMod
       })
 
       registerPartnershipsTools(context.mcp, service, conversions)
+
+      context.bulkActions.target({
+        targetType: 'partnership',
+        resource: 'partnerships',
+        filter: z.strictObject({
+          q: bulkTermFilter.optional(),
+          kind: bulkIdFilter.optional(),
+          company_id: bulkIdFilter.optional(),
+          stage_id: bulkIdFilter.optional(),
+          person_id: bulkIdFilter.optional(),
+        }),
+        listIds: (actor, filter, limit) =>
+          collectListIds(
+            (query) =>
+              service.list(
+                actor,
+                {
+                  term: filter.q,
+                  kinds: filter.kind,
+                  companyIds: filter.company_id,
+                  stageIds: filter.stage_id,
+                  personIds: filter.person_id,
+                },
+                query,
+              ),
+            limit,
+          ),
+        existingIds: (actor, ids) => existingTargetIds(context.db, actor, 'partnership', ids),
+        recordNames: (actor, ids) => targetNames(context.db, actor, 'partnership', ids),
+        capabilities: {
+          remove: (actor, id) => service.remove(actor, id),
+          tags: tagsThrough(service),
+          owner: ownerThrough(service),
+        },
+      })
 
       return Promise.resolve()
     },

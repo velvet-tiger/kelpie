@@ -1,6 +1,19 @@
+import { ATTENDANCE_STATUSES, EVENT_FORMATS, EVENT_STATUSES } from '@kelpie/schemas'
+import { z } from 'zod'
+
 import type { KelpieModule } from '../../runtime/module.ts'
 import { createActivityRecorder } from '../activities/index.ts'
 import { createCustomFieldValues } from '../custom-fields/index.ts'
+import {
+  bulkEnumFilter,
+  bulkIdFilter,
+  bulkTermFilter,
+  collectListIds,
+  existingTargetIds,
+  ownerThrough,
+  tagsThrough,
+  targetNames,
+} from '../bulkActionTargets.ts'
 import { createAttendancesService } from './attendances.ts'
 import { crmEventsCatalog } from './catalog.ts'
 import { mountEventsRoutes } from './routes.ts'
@@ -47,6 +60,72 @@ export function createEventsModule(migrationsDirectory: string): KelpieModule {
       })
 
       registerEventsTools(context.mcp, { events, attendances })
+
+      context.bulkActions.target({
+        targetType: 'event',
+        resource: 'events',
+        filter: z.strictObject({
+          q: bulkTermFilter.optional(),
+          status: bulkEnumFilter(EVENT_STATUSES).optional(),
+          format: bulkEnumFilter(EVENT_FORMATS).optional(),
+          owner_id: bulkIdFilter.optional(),
+          from: z.iso.datetime().optional(),
+          to: z.iso.datetime().optional(),
+        }),
+        listIds: (actor, filter, limit) =>
+          collectListIds(
+            (query) =>
+              events.list(
+                actor,
+                {
+                  term: filter.q,
+                  statuses: filter.status,
+                  formats: filter.format,
+                  ownerIds: filter.owner_id,
+                  from: filter.from === undefined ? undefined : new Date(filter.from),
+                  to: filter.to === undefined ? undefined : new Date(filter.to),
+                },
+                query,
+              ),
+            limit,
+          ),
+        existingIds: (actor, ids) => existingTargetIds(context.db, actor, 'event', ids),
+        recordNames: (actor, ids) => targetNames(context.db, actor, 'event', ids),
+        capabilities: {
+          remove: (actor, id) => events.remove(actor, id),
+          tags: tagsThrough(events),
+          owner: ownerThrough(events),
+        },
+      })
+
+      context.bulkActions.target({
+        targetType: 'attendance',
+        resource: 'attendances',
+        filter: z.strictObject({
+          event_id: bulkIdFilter.optional(),
+          person_id: bulkIdFilter.optional(),
+          status: bulkEnumFilter(ATTENDANCE_STATUSES).optional(),
+        }),
+        listIds: (actor, filter, limit) =>
+          collectListIds(
+            (query) =>
+              attendances.list(
+                actor,
+                {
+                  eventIds: filter.event_id,
+                  personIds: filter.person_id,
+                  statuses: filter.status,
+                },
+                query,
+              ),
+            limit,
+          ),
+        existingIds: (actor, ids) => existingTargetIds(context.db, actor, 'attendance', ids),
+        recordNames: (actor, ids) => targetNames(context.db, actor, 'attendance', ids),
+        capabilities: {
+          remove: (actor, id) => attendances.remove(actor, id),
+        },
+      })
 
       return Promise.resolve()
     },

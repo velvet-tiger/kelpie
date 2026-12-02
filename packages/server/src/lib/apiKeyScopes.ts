@@ -116,6 +116,12 @@ const ROUTE_SCOPE_RULES: readonly RouteScopeRule[] = [
   // it is a write to the list. This rule must stay above the next one.
   { methods: ['DELETE'], pattern: /^\/v1\/lists\/[^/]+\/members\/[^/]+$/u, scope: 'lists:write' },
   { methods: ['DELETE'], pattern: /^\/v1\/(?:lists(?:\/[^/]+(?:\/members(?:\/[^/]+)?)?)?|list-memberships)$/u, scope: 'lists:delete' },
+  // Bulk actions: every route needs `bulk_actions:read`, including the POSTs
+  // that run and cancel a job. What a job may change is checked by the service
+  // against the record type's own scopes (`people:delete` to delete people),
+  // which one route rule cannot know: the type and action are in the body.
+  { methods: ['GET'], pattern: /^\/v1\/bulk-actions(?:\/[^/]+)?$/u, scope: 'bulk_actions:read' },
+  { methods: ['POST'], pattern: /^\/v1\/bulk-actions(?:\/(?:preview|[^/]+\/cancel))?$/u, scope: 'bulk_actions:read' },
   { methods: ['GET'], pattern: /^\/v1\/handbook_pages(?:\/[^/]+)?$/u, scope: 'handbook:read' },
   { methods: ['POST', 'PATCH'], pattern: /^\/v1\/handbook_pages(?:\/[^/]+)?$/u, scope: 'handbook:write' },
   { methods: ['DELETE'], pattern: /^\/v1\/handbook_pages(?:\/[^/]+)?$/u, scope: 'handbook:delete' },

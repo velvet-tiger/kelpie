@@ -739,3 +739,31 @@ export type {
 
 export { isHttpOrigin, publicConfigSchema, publicRegionSchema, publicRegionsSchema } from './publicConfig.ts'
 export type { PublicConfig, PublicRegion, PublicRuntimeMode } from './publicConfig.ts'
+
+export {
+  BULK_ACTION_MAX_RECORDS,
+  BULK_ACTION_MAX_STORED_FAILURES,
+  BULK_ACTION_TARGET_TYPES,
+  BULK_JOB_FINAL_STATUSES,
+  BULK_JOB_STATUSES,
+  BULK_SELECTION_PAGE_KEYS,
+  bulkActionBody,
+  bulkActionCatalogEntrySchema,
+  bulkActionPreviewSchema,
+  bulkActionRequestSchema,
+  bulkJobFailureWireSchema,
+  bulkJobSchema,
+  bulkSelectionRequestSchema,
+} from './bulkAction.ts'
+export type {
+  BulkActionCatalogEntry,
+  BulkActionInput,
+  BulkActionPreview,
+  BulkActionRequest,
+  BulkActionTargetType,
+  BulkJob,
+  BulkJobFailure,
+  BulkJobStatus,
+  BulkSelection,
+  BulkSelectionRequest,
+} from './bulkAction.ts'

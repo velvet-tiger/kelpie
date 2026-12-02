@@ -72,6 +72,8 @@ export const idPrefixes = {
   agentRegistration: 'ag',
   agentRun: 'run',
   importJob: 'imp',
+  /** One run of one bulk action over a fixed set of records. */
+  bulkJob: 'bjob',
   /** Never returns over the wire either: identified by `(workspace_id, module_id)` instead. */
   moduleSetting: 'mset',
   /**

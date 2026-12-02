@@ -1,4 +1,15 @@
+import { PLAN_ITEM_STATUSES, PLAN_ITEM_TARGET_TYPES } from '@kelpie/schemas'
+import { z } from 'zod'
+
+import { isoDateSchema } from '../../lib/dates.ts'
 import type { KelpieModule } from '../../runtime/module.ts'
+import {
+  bulkEnumFilter,
+  bulkIdFilter,
+  collectListIds,
+  existingTargetIds,
+  targetNames,
+} from '../bulkActionTargets.ts'
 import { plansEvents } from './events.ts'
 import { mountPlansRoutes } from './routes.ts'
 import * as schema from './schema.ts'
@@ -34,6 +45,39 @@ export function createPlansModule(migrationsDirectory: string): KelpieModule {
       })
 
       registerPlansTools(context.mcp, service)
+
+      context.bulkActions.target({
+        targetType: 'plan_item',
+        resource: 'plan_items',
+        filter: z.strictObject({
+          target_type: z.enum(PLAN_ITEM_TARGET_TYPES).optional(),
+          target_id: bulkIdFilter.optional(),
+          status: bulkEnumFilter(PLAN_ITEM_STATUSES).optional(),
+          from: isoDateSchema.optional(),
+          to: isoDateSchema.optional(),
+        }),
+        listIds: (actor, filter, limit) =>
+          collectListIds(
+            (query) =>
+              service.list(
+                actor,
+                {
+                  targetType: filter.target_type,
+                  targetIds: filter.target_id,
+                  statuses: filter.status,
+                  from: filter.from,
+                  to: filter.to,
+                },
+                query,
+              ),
+            limit,
+          ),
+        existingIds: (actor, ids) => existingTargetIds(context.db, actor, 'plan_item', ids),
+        recordNames: (actor, ids) => targetNames(context.db, actor, 'plan_item', ids),
+        capabilities: {
+          remove: (actor, id) => service.remove(actor, id),
+        },
+      })
 
       return Promise.resolve()
     },

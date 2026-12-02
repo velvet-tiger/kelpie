@@ -5,6 +5,7 @@ import { createActivitiesModule } from './activities/index.ts'
 import { createAgentTasksModule } from './agent-tasks/index.ts'
 import { createApiKeysModule } from './api-keys/index.ts'
 import { createAuthModule } from './auth/index.ts'
+import { createBulkActionsModule } from './bulk-actions/index.ts'
 import { createCompaniesModule } from './companies/index.ts'
 import { createConsentPurposesModule } from './consent-purposes/index.ts'
 import { createCustomFieldsModule } from './custom-fields/index.ts'
@@ -76,6 +77,9 @@ export const coreModules: readonly KelpieModule[] = [
   createPlansModule(coreMigrationsDirectory),
   createDecisionsModule(coreMigrationsDirectory),
   createListsModule(coreMigrationsDirectory),
+  // Structural. After the record modules and Lists: its actions reach their
+  // services, and the list actions need Lists.
+  createBulkActionsModule(coreMigrationsDirectory),
   createHandbookModule(coreMigrationsDirectory),
   // Neither of these takes a migrations directory: they own no tables and read
   // other modules'.

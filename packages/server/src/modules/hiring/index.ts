@@ -1,5 +1,15 @@
+import { CANDIDATE_STATUSES } from '@kelpie/schemas'
+import { z } from 'zod'
+
 import type { KelpieModule } from '../../runtime/module.ts'
 import { createActivityRecorder } from '../activities/index.ts'
+import {
+  bulkEnumFilter,
+  bulkIdFilter,
+  collectListIds,
+  existingTargetIds,
+  targetNames,
+} from '../bulkActionTargets.ts'
 import { createCandidatesService } from './candidates.ts'
 import { hiringEvents } from './events.ts'
 import { createRolesService } from './roles.ts'
@@ -50,6 +60,35 @@ export function createHiringModule(migrationsDirectory: string): KelpieModule {
       })
 
       registerHiringTools(context.mcp, hiring)
+
+      context.bulkActions.target({
+        targetType: 'candidate',
+        resource: 'candidates',
+        filter: z.strictObject({
+          role_id: bulkIdFilter.optional(),
+          person_id: bulkIdFilter.optional(),
+          status: bulkEnumFilter(CANDIDATE_STATUSES).optional(),
+        }),
+        listIds: (actor, filter, limit) =>
+          collectListIds(
+            (query) =>
+              hiring.candidates.list(
+                actor,
+                {
+                  roleIds: filter.role_id,
+                  personIds: filter.person_id,
+                  statuses: filter.status,
+                },
+                query,
+              ),
+            limit,
+          ),
+        existingIds: (actor, ids) => existingTargetIds(context.db, actor, 'candidate', ids),
+        recordNames: (actor, ids) => targetNames(context.db, actor, 'candidate', ids),
+        capabilities: {
+          remove: (actor, id) => hiring.candidates.remove(actor, id),
+        },
+      })
 
       return Promise.resolve()
     },

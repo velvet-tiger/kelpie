@@ -158,6 +158,21 @@ export type {
   LimitCapability,
 } from './runtime/entitlements.ts'
 
+export { bulkActionScopesFor } from './runtime/bulkActions.ts'
+export type {
+  BulkAction,
+  BulkActionDefinition,
+  BulkActionRegistry,
+  BulkActionResource,
+  BulkActionScope,
+  BulkActionTarget,
+  BulkActionTargetDefinition,
+  BulkOwnerCapability,
+  BulkRecordOutcome,
+  BulkTagsCapability,
+  BulkTargetCapabilities,
+} from './runtime/bulkActions.ts'
+
 export { RECORDS_LIMIT, SEATS_LIMIT } from './modules/workspace/capabilities.ts'
 
 export {

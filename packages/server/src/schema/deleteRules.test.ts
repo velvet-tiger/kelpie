@@ -307,7 +307,8 @@ describe.skipIf(connectionString === undefined)('migrations', () => {
       expect(names).toContain('oauth_connections')
       expect(names).toContain('oauth_grants')
       expect(names).toContain('oauth_tokens')
-      expect(names).toHaveLength(56)
+      expect(names).toContain('bulk_jobs')
+      expect(names).toHaveLength(57)
     } finally {
       await database.close()
     }

@@ -25,7 +25,7 @@ import type { AiPortResolution } from './executor.ts'
 import {
   readerCovers,
   requesterKey,
-  resolveStoredCaller,
+  resolveRunCaller,
   startingScopes,
   storeCaller,
   storedCallerSchema,
@@ -503,7 +503,7 @@ export function createPersonIntake(dependencies: PersonIntakeDependencies): Pers
    * @throws AppError when the caller has gone, so the run fails with that reason.
    */
   async function callerActor(workspaceId: string, context: StoredCaller): Promise<Actor> {
-    const resolved = await resolveStoredCaller(dependencies.db, workspaceId, context, dependencies.now())
+    const resolved = await resolveRunCaller(dependencies.db, workspaceId, context, dependencies.now())
 
     if (!resolved.ok) {
       throw AppError.conflict(resolved.reason)

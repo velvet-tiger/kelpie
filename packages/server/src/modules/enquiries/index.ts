@@ -1,7 +1,18 @@
+import { z } from 'zod'
+
 import type { KelpieModule } from '../../runtime/module.ts'
 import { createActivityRecorder } from '../activities/index.ts'
 import { createConversionsFromContext } from '../conversions/index.ts'
 import { createCustomFieldValues } from '../custom-fields/index.ts'
+import {
+  bulkIdFilter,
+  bulkTermFilter,
+  collectListIds,
+  existingTargetIds,
+  ownerThrough,
+  tagsThrough,
+  targetNames,
+} from '../bulkActionTargets.ts'
 import { enquiriesEvents } from './events.ts'
 import { mountEnquiriesRoutes } from './routes.ts'
 import * as schema from './schema.ts'
@@ -44,6 +55,41 @@ export function createEnquiriesModule(migrationsDirectory: string): KelpieModule
       })
 
       registerEnquiriesTools(context.mcp, service, conversions)
+
+      context.bulkActions.target({
+        targetType: 'enquiry',
+        resource: 'enquiries',
+        filter: z.strictObject({
+          q: bulkTermFilter.optional(),
+          source: bulkIdFilter.optional(),
+          company_id: bulkIdFilter.optional(),
+          stage_id: bulkIdFilter.optional(),
+          person_id: bulkIdFilter.optional(),
+        }),
+        listIds: (actor, filter, limit) =>
+          collectListIds(
+            (query) =>
+              service.list(
+                actor,
+                {
+                  term: filter.q,
+                  sources: filter.source,
+                  companyIds: filter.company_id,
+                  stageIds: filter.stage_id,
+                  personIds: filter.person_id,
+                },
+                query,
+              ),
+            limit,
+          ),
+        existingIds: (actor, ids) => existingTargetIds(context.db, actor, 'enquiry', ids),
+        recordNames: (actor, ids) => targetNames(context.db, actor, 'enquiry', ids),
+        capabilities: {
+          remove: (actor, id) => service.remove(actor, id),
+          tags: tagsThrough(service),
+          owner: ownerThrough(service),
+        },
+      })
 
       return Promise.resolve()
     },

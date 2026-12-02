@@ -1,4 +1,14 @@
+import { RECORD_TARGET_TYPES } from '@kelpie/schemas'
+import { z } from 'zod'
+
 import type { KelpieModule } from '../../runtime/module.ts'
+import {
+  bulkIdFilter,
+  bulkTermFilter,
+  collectListIds,
+  existingTargetIds,
+  targetNames,
+} from '../bulkActionTargets.ts'
 import { decisionsEvents } from './events.ts'
 import { mountDecisionsRoutes } from './routes.ts'
 import * as schema from './schema.ts'
@@ -35,6 +45,37 @@ export function createDecisionsModule(migrationsDirectory: string): KelpieModule
       })
 
       registerDecisionsTools(context.mcp, service)
+
+      context.bulkActions.target({
+        targetType: 'decision',
+        resource: 'decisions',
+        filter: z.strictObject({
+          target_type: z.enum(RECORD_TARGET_TYPES).optional(),
+          target_id: bulkIdFilter.optional(),
+          q: bulkTermFilter.optional(),
+          confirmed: z.boolean().optional(),
+        }),
+        listIds: (actor, filter, limit) =>
+          collectListIds(
+            (query) =>
+              service.list(
+                actor,
+                {
+                  targetType: filter.target_type,
+                  targetIds: filter.target_id,
+                  term: filter.q,
+                  confirmed: filter.confirmed,
+                },
+                query,
+              ),
+            limit,
+          ),
+        existingIds: (actor, ids) => existingTargetIds(context.db, actor, 'decision', ids),
+        recordNames: (actor, ids) => targetNames(context.db, actor, 'decision', ids),
+        capabilities: {
+          remove: (actor, id) => service.remove(actor, id),
+        },
+      })
 
       return Promise.resolve()
     },

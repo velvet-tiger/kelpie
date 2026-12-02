@@ -222,6 +222,22 @@ describe('resolveRestScope', () => {
     expect(resolveRestScope('POST', '/v1/lists/lst_1/members')).toBe('lists:write')
   })
 
+  it('gives every bulk-action route bulk_actions:read, the run and cancel POSTs included', () => {
+    expect(resolveRestScope('GET', '/v1/bulk-actions')).toBe('bulk_actions:read')
+    expect(resolveRestScope('GET', '/v1/bulk-actions/catalog')).toBe('bulk_actions:read')
+    expect(resolveRestScope('GET', '/v1/bulk-actions/bjob_1')).toBe('bulk_actions:read')
+    expect(resolveRestScope('POST', '/v1/bulk-actions')).toBe('bulk_actions:read')
+    expect(resolveRestScope('POST', '/v1/bulk-actions/preview')).toBe('bulk_actions:read')
+    expect(resolveRestScope('POST', '/v1/bulk-actions/bjob_1/cancel')).toBe('bulk_actions:read')
+  })
+
+  it('leaves bulk-action paths that no route serves unscoped', () => {
+    expect(resolveRestScope('DELETE', '/v1/bulk-actions/bjob_1')).toBeNull()
+    expect(resolveRestScope('PATCH', '/v1/bulk-actions/bjob_1')).toBeNull()
+    expect(resolveRestScope('POST', '/v1/bulk-actions/bjob_1')).toBeNull()
+    expect(resolveRestScope('GET', '/v1/bulk-actions/bjob_1/cancel')).toBeNull()
+  })
+
   it('keeps the deletes of admin and config resources under write', () => {
     expect(resolveRestScope('DELETE', '/v1/webhooks/whk_1')).toBe('webhooks:write')
     expect(resolveRestScope('DELETE', '/v1/api-keys/apik_1')).toBe('api_keys:write')

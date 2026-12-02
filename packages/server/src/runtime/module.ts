@@ -10,6 +10,7 @@ import type { IdFactory } from '../lib/ids.ts'
 import type { JobRegistry } from '../lib/jobs.ts'
 import type { Logger } from '../lib/logger.ts'
 import type { SecretEncryptionConfig } from '../lib/secrets.ts'
+import type { BulkActionRegistry } from './bulkActions.ts'
 import type { EntitlementRegistry } from './entitlements.ts'
 import type { EventBus } from './events.ts'
 import type { TransactionContext, TransactionScope } from './transaction.ts'
@@ -564,6 +565,11 @@ export interface ModuleContext extends ModuleServices {
   rateLimit(pattern: string, options: AppRateLimitOptions): void
   schema(tables: Readonly<Record<string, unknown>>, migrationsDir: string): void
   readonly mcp: McpToolRegistry
+  /**
+   * Bulk actions: a record module registers its type as a target, and any
+   * module registers actions for the bulk job runner (`runtime/bulkActions.ts`).
+   */
+  readonly bulkActions: BulkActionRegistry
   /** In-process dispatch for the agent rows this module manages. */
   readonly agentDispatch: AgentDispatchRegistry
   /**

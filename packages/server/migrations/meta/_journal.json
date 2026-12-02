@@ -498,6 +498,13 @@
       "when": 1791264000000,
       "tag": "0070_form_mark_spam_and_blocked_senders",
       "breakpoints": true
+    },
+    {
+      "idx": 71,
+      "version": "7",
+      "when": 1791350400000,
+      "tag": "0071_bulk_jobs",
+      "breakpoints": true
     }
   ]
 }

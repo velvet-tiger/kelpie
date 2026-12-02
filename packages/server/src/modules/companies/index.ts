@@ -1,6 +1,16 @@
+import { z } from 'zod'
+
 import type { KelpieModule } from '../../runtime/module.ts'
 import { createActivityRecorder } from '../activities/index.ts'
 import { createCustomFieldValues } from '../custom-fields/index.ts'
+import {
+  bulkIdFilter,
+  bulkTermFilter,
+  collectListIds,
+  existingTargetIds,
+  tagsThrough,
+  targetNames,
+} from '../bulkActionTargets.ts'
 import { companiesEvents } from './events.ts'
 import { mountCompaniesRoutes } from './routes.ts'
 import * as schema from './schema.ts'
@@ -41,6 +51,36 @@ export function createCompaniesModule(migrationsDirectory: string): KelpieModule
       })
 
       registerCompaniesTools(context.mcp, service)
+
+      context.bulkActions.target({
+        targetType: 'company',
+        resource: 'companies',
+        filter: z.strictObject({
+          q: bulkTermFilter.optional(),
+          person_id: bulkIdFilter.optional(),
+          is_own: z.boolean().optional(),
+        }),
+        listIds: (actor, filter, limit) =>
+          collectListIds(
+            (query) =>
+              service.list(
+                actor,
+                {
+                  term: filter.q,
+                  personIds: filter.person_id,
+                  isOwn: filter.is_own,
+                },
+                query,
+              ),
+            limit,
+          ),
+        existingIds: (actor, ids) => existingTargetIds(context.db, actor, 'company', ids),
+        recordNames: (actor, ids) => targetNames(context.db, actor, 'company', ids),
+        capabilities: {
+          remove: (actor, id) => service.remove(actor, id),
+          tags: tagsThrough(service),
+        },
+      })
 
       return Promise.resolve()
     },

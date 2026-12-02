@@ -1,7 +1,18 @@
+import { z } from 'zod'
+
 import type { KelpieModule } from '../../runtime/module.ts'
 import { createActivityRecorder } from '../activities/index.ts'
 import { createConversionsFromContext } from '../conversions/index.ts'
 import { createCustomFieldValues } from '../custom-fields/index.ts'
+import {
+  bulkIdFilter,
+  bulkTermFilter,
+  collectListIds,
+  existingTargetIds,
+  ownerThrough,
+  tagsThrough,
+  targetNames,
+} from '../bulkActionTargets.ts'
 import { raisesEvents } from './events.ts'
 import { mountRaisesRoutes } from './routes.ts'
 import * as schema from './schema.ts'
@@ -43,6 +54,39 @@ export function createRaisesModule(migrationsDirectory: string): KelpieModule {
       })
 
       registerRaisesTools(context.mcp, service, conversions)
+
+      context.bulkActions.target({
+        targetType: 'raise',
+        resource: 'raises',
+        filter: z.strictObject({
+          q: bulkTermFilter.optional(),
+          company_id: bulkIdFilter.optional(),
+          stage_id: bulkIdFilter.optional(),
+          person_id: bulkIdFilter.optional(),
+        }),
+        listIds: (actor, filter, limit) =>
+          collectListIds(
+            (query) =>
+              service.list(
+                actor,
+                {
+                  term: filter.q,
+                  companyIds: filter.company_id,
+                  stageIds: filter.stage_id,
+                  personIds: filter.person_id,
+                },
+                query,
+              ),
+            limit,
+          ),
+        existingIds: (actor, ids) => existingTargetIds(context.db, actor, 'raise', ids),
+        recordNames: (actor, ids) => targetNames(context.db, actor, 'raise', ids),
+        capabilities: {
+          remove: (actor, id) => service.remove(actor, id),
+          tags: tagsThrough(service),
+          owner: ownerThrough(service),
+        },
+      })
 
       return Promise.resolve()
     },

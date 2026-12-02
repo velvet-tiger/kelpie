@@ -1,5 +1,6 @@
 import type { EventActor } from '@kelpie/schemas'
 import { composeName } from '@kelpie/schemas'
+import { z } from 'zod'
 
 import { UNIQUE_VIOLATION, postgresErrorCode } from '../../lib/database.ts'
 import type { Database } from '../../lib/database.ts'
@@ -17,6 +18,14 @@ import { describeCreation } from '../activities/wording.ts'
 import { RECORDS_LIMIT } from '../workspace/capabilities.ts'
 import { countRecordsInUse } from '../workspace/repository.ts'
 import { createCustomFieldValues } from '../custom-fields/index.ts'
+import {
+  bulkIdFilter,
+  bulkTermFilter,
+  collectListIds,
+  existingTargetIds,
+  tagsThrough,
+  targetNames,
+} from '../bulkActionTargets.ts'
 import { peopleEvents } from './events.ts'
 import * as repository from './repository.ts'
 import type { PersonRecord } from './repository.ts'
@@ -59,6 +68,34 @@ export function createPeopleModule(migrationsDirectory: string): KelpieModule {
       })
 
       registerPeopleTools(context.mcp, service)
+
+      context.bulkActions.target({
+        targetType: 'person',
+        resource: 'people',
+        filter: z.strictObject({
+          q: bulkTermFilter.optional(),
+          company_id: bulkIdFilter.optional(),
+        }),
+        listIds: (actor, filter, limit) =>
+          collectListIds(
+            (query) =>
+              service.list(
+                actor,
+                {
+                  term: filter.q,
+                  companyIds: filter.company_id,
+                },
+                query,
+              ),
+            limit,
+          ),
+        existingIds: (actor, ids) => existingTargetIds(context.db, actor, 'person', ids),
+        recordNames: (actor, ids) => targetNames(context.db, actor, 'person', ids),
+        capabilities: {
+          remove: (actor, id) => service.remove(actor, id),
+          tags: tagsThrough(service),
+        },
+      })
 
       return Promise.resolve()
     },
