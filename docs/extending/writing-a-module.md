@@ -107,8 +107,8 @@ context.bulkActions.target({
   targetType: 'person',
   resource: 'people',
   filter: z.strictObject({ q: z.string().optional() }),
-  // Your own list, paged until `limit` ids.
-  listIds: (actor, filter, limit) => listIdsMatching(actor, filter, limit),
+  // Your own list, paged until `limit` ids that are not in `except`.
+  listIds: (actor, filter, limit, except) => listIdsMatching(actor, filter, limit, except),
   // The ids that are records in the actor's workspace.
   existingIds: (actor, ids) => findExistingIds(actor, ids),
   // Optional: a name per id, for the failure list.
@@ -117,9 +117,9 @@ context.bulkActions.target({
 })
 ```
 
-- `resource` names the scopes that guard the type: `people:write` and `people:delete`.
+- `resource` names the scopes that guard the type: `people:read` for every action, then `people:write` or `people:delete`.
 - `filter` takes the same keys as the type's list `GET`. Make it strict, so an unknown key is a `422`.
-- `listIds` reads through your own list, so a filter selects what the list page shows.
+- `listIds` reads through your own list, so a filter selects what the list page shows. Leave out the ids in `except` while you page, so they take no room under `limit`, and stop as soon as you have `limit` ids.
 - `capabilities` offers `remove`, `tags` and `owner`. Core's `core.delete`, tag and owner actions apply to a type that offers them.
 
 **An action** has a key named `<module>.<action>`, in lowercase. A second action with one key fails boot.
@@ -152,10 +152,11 @@ context.bulkActions.action({
 **The `run` contract.** `run` changes one record through your service, so the rules, the activity and the event are those of a single change. Do not decide on your own whether the caller may act: the service does. It answers one of two results, or it throws.
 
 - `{ result: 'succeeded' }` when it changed the record.
-- `{ result: 'skipped', reason }` when the record already holds what the params ask for, or it is gone.
+- `{ result: 'skipped', reason }` when the record already holds what the params ask for.
 - Throw an `AppError` when the service refuses. The job counts the record as failed and keeps the code and the message. Any other error is a fault in the job: the batch is not saved, and the queue runs the job again.
+- Let a `not_found` from your service through. Core checks whether the record itself still exists. A gone record is skipped. A `not_found` about anything else, such as a stage or an owner deleted since the job was created, is a failure.
 
-`run` must be safe to run twice. The worker saves progress every 100 records. A job that restarts runs the batch it was in again. So check the record first, and answer `skipped` when it already holds the value.
+`run` must be safe to run twice. The worker saves progress every 100 records. One run may last 2 hours before the queue ends it and retries it. A job that restarts runs the batch it was in again. So check the record first, and answer `skipped` when it already holds the value.
 
 The fifth argument is a `BulkRunContext`. `context.jobCreatedAt` is when the caller chose the records. An action that must not change a record edited since then compares with it. `decisions.confirm` does this, so it never confirms text the member did not see.
 

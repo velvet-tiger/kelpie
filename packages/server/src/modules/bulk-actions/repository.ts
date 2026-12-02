@@ -201,17 +201,42 @@ export interface BulkJobProgress {
   readonly failures: readonly StoredBulkFailure[]
 }
 
-/** Saves the counts after a batch. Absolute values: one worker runs a job at a time. */
+/**
+ * Saves the counts after a batch. Absolute values: one worker runs a job at a
+ * time. Only a running job takes them, so a job that ended meanwhile (a
+ * cancel of a queued job that raced the worker) keeps the counts it ended with.
+ *
+ * @returns True when the job was running and took the counts.
+ */
 export async function saveProgress(
   db: Queryable,
   workspaceId: string,
   id: string,
   progress: BulkJobProgress,
-): Promise<void> {
-  await db
+): Promise<boolean> {
+  const updated = await db
     .update(bulkJobs)
     .set({ ...progress, failures: [...progress.failures] })
-    .where(and(eq(bulkJobs.workspaceId, workspaceId), eq(bulkJobs.id, id)))
+    .where(and(eq(bulkJobs.workspaceId, workspaceId), eq(bulkJobs.id, id), eq(bulkJobs.status, 'running')))
+    .returning({ id: bulkJobs.id })
+
+  return updated.length > 0
+}
+
+/** How many of this requester's jobs in the workspace are queued or running. */
+export async function countActiveJobs(db: Queryable, workspaceId: string, requestedBy: string): Promise<number> {
+  const [row] = await db
+    .select({ count: sql<number>`count(*)::int` })
+    .from(bulkJobs)
+    .where(
+      and(
+        eq(bulkJobs.workspaceId, workspaceId),
+        eq(bulkJobs.requestedBy, requestedBy),
+        inArray(bulkJobs.status, ['queued', 'running']),
+      ),
+    )
+
+  return row?.count ?? 0
 }
 
 export interface BulkJobEnding {

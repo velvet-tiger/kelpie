@@ -13,7 +13,6 @@ import type { TransactionScope } from '../../runtime/transaction.ts'
 import { addListMemberByTarget, removeListMemberByTarget } from '../lists/index.ts'
 import * as listsRepository from '../lists/repository.ts'
 import { typeMismatch } from '../lists/service.ts'
-import { unlessGone } from '../bulkActionTargets.ts'
 import { isRecordTargetType } from '../recordTargets.ts'
 import * as workspaceRepository from '../workspace/repository.ts'
 
@@ -74,24 +73,23 @@ function registerTagActions(registry: BulkActionRegistry): void {
     scope: 'write',
     destructive: false,
     appliesTo: (target) => target.capabilities.tags !== undefined,
-    run: (actor, targetType, recordId, params) =>
-      unlessGone(async () => {
-        const tags = targetOf(registry, targetType).capabilities.tags
-        if (tags === undefined) throw new Error(`"${targetType}" has no tags`)
+    run: async (actor, targetType, recordId, params) => {
+      const tags = targetOf(registry, targetType).capabilities.tags
+      if (tags === undefined) throw new Error(`"${targetType}" has no tags`)
 
-        const current = await tags.read(actor, recordId)
-        const missing = [...new Set(params.tags)].filter((tag) => !current.includes(tag))
-        if (missing.length === 0) return { result: 'skipped', reason: 'already_tagged' }
+      const current = await tags.read(actor, recordId)
+      const missing = [...new Set(params.tags)].filter((tag) => !current.includes(tag))
+      if (missing.length === 0) return { result: 'skipped', reason: 'already_tagged' }
 
-        if (current.length + missing.length > MAX_TAGS) {
-          throw AppError.validationFailed(`A record holds at most ${String(MAX_TAGS)} tags`, [
-            { field: 'tags', message: `It has ${String(current.length)} already` },
-          ])
-        }
+      if (current.length + missing.length > MAX_TAGS) {
+        throw AppError.validationFailed(`A record holds at most ${String(MAX_TAGS)} tags`, [
+          { field: 'tags', message: `It has ${String(current.length)} already` },
+        ])
+      }
 
-        await tags.write(actor, recordId, [...current, ...missing])
-        return SUCCEEDED
-      }),
+      await tags.write(actor, recordId, [...current, ...missing])
+      return SUCCEEDED
+    },
   })
 
   registry.action({
@@ -102,18 +100,17 @@ function registerTagActions(registry: BulkActionRegistry): void {
     scope: 'write',
     destructive: false,
     appliesTo: (target) => target.capabilities.tags !== undefined,
-    run: (actor, targetType, recordId, params) =>
-      unlessGone(async () => {
-        const tags = targetOf(registry, targetType).capabilities.tags
-        if (tags === undefined) throw new Error(`"${targetType}" has no tags`)
+    run: async (actor, targetType, recordId, params) => {
+      const tags = targetOf(registry, targetType).capabilities.tags
+      if (tags === undefined) throw new Error(`"${targetType}" has no tags`)
 
-        const current = await tags.read(actor, recordId)
-        const kept = current.filter((tag) => !params.tags.includes(tag))
-        if (kept.length === current.length) return { result: 'skipped', reason: 'not_tagged' }
+      const current = await tags.read(actor, recordId)
+      const kept = current.filter((tag) => !params.tags.includes(tag))
+      if (kept.length === current.length) return { result: 'skipped', reason: 'not_tagged' }
 
-        await tags.write(actor, recordId, kept)
-        return SUCCEEDED
-      }),
+      await tags.write(actor, recordId, kept)
+      return SUCCEEDED
+    },
   })
 }
 
@@ -135,18 +132,17 @@ function registerOwnerAction(dependencies: DefaultActionDependencies): void {
       const member = await workspaceRepository.findMember(dependencies.db, requireWorkspaceId(actor), params.owner_id)
       if (member === undefined) throw AppError.notFound('Team member not found')
     },
-    run: (actor, targetType, recordId, params) =>
-      unlessGone(async () => {
-        const owner = targetOf(registry, targetType).capabilities.owner
-        if (owner === undefined) throw new Error(`"${targetType}" has no owner`)
+    run: async (actor, targetType, recordId, params) => {
+      const owner = targetOf(registry, targetType).capabilities.owner
+      if (owner === undefined) throw new Error(`"${targetType}" has no owner`)
 
-        if ((await owner.read(actor, recordId)) === params.owner_id) {
-          return { result: 'skipped', reason: 'unchanged' }
-        }
+      if ((await owner.read(actor, recordId)) === params.owner_id) {
+        return { result: 'skipped', reason: 'unchanged' }
+      }
 
-        await owner.write(actor, recordId, params.owner_id)
-        return SUCCEEDED
-      }),
+      await owner.write(actor, recordId, params.owner_id)
+      return SUCCEEDED
+    },
   })
 }
 
@@ -160,14 +156,13 @@ function registerDeleteAction(registry: BulkActionRegistry): void {
     destructive: true,
     appliesTo: (target) => target.capabilities.remove !== undefined,
     // A `409` (still referenced) is not caught: the job records it as a failure.
-    run: (actor, targetType, recordId) =>
-      unlessGone(async () => {
-        const remove = targetOf(registry, targetType).capabilities.remove
-        if (remove === undefined) throw new Error(`"${targetType}" cannot be removed`)
+    run: async (actor, targetType, recordId) => {
+      const remove = targetOf(registry, targetType).capabilities.remove
+      if (remove === undefined) throw new Error(`"${targetType}" cannot be removed`)
 
-        await remove(actor, recordId)
-        return SUCCEEDED
-      }),
+      await remove(actor, recordId)
+      return SUCCEEDED
+    },
   })
 }
 

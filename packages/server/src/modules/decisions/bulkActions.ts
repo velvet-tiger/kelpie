@@ -4,7 +4,6 @@ import { isAiAuthor } from '../../lib/actor.ts'
 import type { Actor } from '../../lib/actor.ts'
 import { AppError } from '../../lib/errors.ts'
 import type { BulkActionRegistry } from '../../runtime/bulkActions.ts'
-import { unlessGone } from '../bulkActionTargets.ts'
 import type { DecisionsService } from './service.ts'
 
 const EDITED_SINCE_SELECTED =
@@ -37,25 +36,24 @@ export function registerDecisionsBulkActions(registry: BulkActionRegistry, servi
     scope: 'write',
     destructive: false,
     refuses: refusesConfirm,
-    run: (actor, _targetType, recordId, _params, context) =>
-      unlessGone(async () => {
-        const decision = await service.get(actor, recordId)
+    run: async (actor, _targetType, recordId, _params, context) => {
+      const decision = await service.get(actor, recordId)
 
-        if (decision.confirmedAt !== null) return { result: 'skipped', reason: 'unchanged' }
+      if (decision.confirmedAt !== null) return { result: 'skipped', reason: 'unchanged' }
 
-        if (decision.updatedAt.getTime() > context.jobCreatedAt.getTime()) {
-          throw AppError.conflict(EDITED_SINCE_SELECTED)
-        }
+      if (decision.updatedAt.getTime() > context.jobCreatedAt.getTime()) {
+        throw AppError.conflict(EDITED_SINCE_SELECTED)
+      }
 
-        try {
-          await service.confirm(actor, recordId, { updatedAt: decision.updatedAt })
-        } catch (error: unknown) {
-          // The service's stale-text refusal, worded for a job.
-          if (error instanceof AppError && error.code === 'conflict') throw AppError.conflict(EDITED_SINCE_SELECTED)
-          throw error
-        }
+      try {
+        await service.confirm(actor, recordId, { updatedAt: decision.updatedAt })
+      } catch (error: unknown) {
+        // The service's stale-text refusal, worded for a job.
+        if (error instanceof AppError && error.code === 'conflict') throw AppError.conflict(EDITED_SINCE_SELECTED)
+        throw error
+      }
 
-        return { result: 'succeeded' }
-      }),
+      return { result: 'succeeded' }
+    },
   })
 }

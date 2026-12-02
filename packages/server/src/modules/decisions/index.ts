@@ -56,7 +56,7 @@ export function createDecisionsModule(migrationsDirectory: string): KelpieModule
           q: bulkTermFilter.optional(),
           confirmed: z.boolean().optional(),
         }),
-        listIds: (actor, filter, limit) =>
+        listIds: (actor, filter, limit, except) =>
           collectListIds(
             (query) =>
               service.list(
@@ -70,6 +70,7 @@ export function createDecisionsModule(migrationsDirectory: string): KelpieModule
                 query,
               ),
             limit,
+            except,
           ),
         existingIds: (actor, ids) => existingTargetIds(context.db, actor, 'decision', ids),
         recordNames: (actor, ids) => targetNames(context.db, actor, 'decision', ids),

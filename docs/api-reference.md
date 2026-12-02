@@ -111,7 +111,9 @@ A deal's stage resolves against this workspace's own pipeline — its slug, then
 - `{ "ids": ["per_1", "per_2"] }` names the records, 1 to 10,000 ids. A repeated id counts once. An id that names no record of that type in the workspace is counted as skipped when the job is created.
 - `{ "filter": { … }, "except_ids": [ … ] }` selects every record that the type's list `GET` answers for that filter, less the exceptions. The filter takes the list's own keys as JSON. A key that repeats on the query line is an array here: `{ "q": "acme", "stage_id": ["stg_1", "stg_2"] }`. `cursor`, `limit` and `sort` shape a page, not a set, so they answer `422`, and so does a key the type's list does not take.
 
-A job holds at most 10,000 records. A selection over the limit, or one that selects nothing, answers `422`. `POST /v1/bulk-actions/preview` takes the same body and answers `{ count, over_limit }` without running anything. `count` stops at 10,001.
+A job holds at most 10,000 records. A selection over the limit, or one that selects nothing, answers `422`. `POST /v1/bulk-actions/preview` takes the same body and answers `{ count, over_limit }` without running anything. `count` stops at 10,001. With an `action`, the preview makes every check a create makes. Leave out `action` and `params` to count the selection alone, before an action is picked. That needs only `{resource}:read` for the type. `params` without an `action` answers `422`.
+
+One person, or one workspace key, may have at most 5 jobs queued or running in a workspace. Another create answers `409` until one of them ends.
 
 `GET /v1/bulk-actions/catalog?target_type=` answers `{ data, next_cursor: null }`. Each entry is `{ key, label, target_types, params_schema, destructive }`, and `params_schema` is the JSON Schema of the action's params. The catalog lists only the actions this caller may run on that type: the module is on, and the caller has the role and the scopes. `target_type` is required.
 
@@ -122,17 +124,19 @@ A job is `{ id, target_type, action, params, status, total_count, processed_coun
 | `completed` | Every record succeeded or was skipped |
 | `completed_with_errors` | At least one record failed. The others ran |
 | `failed` | The job itself stopped. `failure_reason` says why. Records already done stay done |
-| `cancelled` | A member cancelled it. Records already done stay done |
+| `cancelled` | The creator or an admin cancelled it. Records already done stay done |
 
-Each record ends in one of three results. **Succeeded:** the action changed it. **Skipped:** the record already held what the action asks for, or it no longer exists. **Failed:** the service refused the change, with the code and message a single change would get. `failures` lists the failed records as `{ record_id, record_name, code, message }`, the first 500 of them. `failed_count` counts them all. `record_name` is `null` for a type without a short name.
+Each record ends in one of three results. **Succeeded:** the action changed it. **Skipped:** the record already held what the action asks for, or it no longer exists. A `404` about anything else, such as a stage or an owner deleted since the job was created, is a failure. **Failed:** the service refused the change, with the code and message a single change would get. `failures` lists the failed records as `{ record_id, record_name, code, message }`, the first 500 of them. `failed_count` counts them all. `record_name` is `null` for a type without a short name.
 
 Every action is safe to run twice. A record already changed is skipped, so a job that restarts after a crash or a deploy changes nothing twice. A retried batch can move a record from `succeeded` to `skipped` in the counts.
 
-The worker runs one job per workspace at a time, in batches of 100. Before each batch it reads the cancel flag and checks the caller again. A deleted API key, a revoked grant, an ended session, a removed member, a lost scope or a module switched off ends the job `failed` at the next batch. `POST /v1/bulk-actions/:id/cancel` ends a queued job at once. A running job stops before its next batch, and the answer shows it still `running`. Cancelling a job that has ended answers `409`. A job whose run fails three times ends `failed`.
+The worker runs one job per workspace at a time, in batches of 100. Before each batch it reads the cancel flag and checks the caller again. A deleted API key, a revoked grant, an ended session, a removed member, a lost scope or a module switched off ends the job `failed` at the next batch. Approving the same OAuth client again counts as a revoked grant, because the new approval replaces the scopes the job started with. One run of a job may last 2 hours. A run that takes longer is ended and retried from its last saved batch.
 
-**A bulk action needs two scopes.** Every route and tool needs `bulk_actions:read`, which `read:objects` and `read:all` include. Running an action also needs the scope a single change needs on that type: `people:write` to set a field on people, `people:delete` to delete them. The list actions also need `lists:write`. The scopes are checked when the job is created and again before each batch.
+`POST /v1/bulk-actions/:id/cancel` needs what creating the job needs now: the role, and the read and write or delete scopes for its type. A key that can only read the job answers `403`. It ends a queued job at once. A running job stops before its next batch, and the answer shows it still `running`. Cancelling a job that has ended answers `409`. A job whose run fails three times ends `failed`.
 
-A job can be read by the person or key that created it, and by workspace admins. A person reads their jobs from any of their credentials. Either way, the caller must hold `{resource}:read` for the job's type. Any other job answers `404`. `GET /v1/bulk-actions` lists the jobs this caller may read, newest first. A job that ended more than 30 days ago is deleted.
+**A bulk action needs the bulk scope and the type's scopes.** Every route and tool needs `bulk_actions:read`, which `read:objects` and `read:all` include. Running an action also needs `{resource}:read` for the type, because a selection reads its records, and the scope a single change needs: `people:write` to set a field on people, `people:delete` to delete them. A write scope includes read. A delete scope does not, so deleting people needs `people:read` too. The list actions also need `lists:write`. The scopes are checked when the job is created and again before each batch.
+
+A job can be read by the person or key that created it, and by workspace admins. A person reads their jobs from any of their credentials. Either way, the caller must hold `{resource}:read` for the job's type. Any other job answers `404`. `GET /v1/bulk-actions` lists the jobs this caller may read, newest first. A finished job created more than 30 days ago is deleted when a later job is created in the workspace, up to 100 at each create.
 
 `Idempotency-Key` works on `POST /v1/bulk-actions` and on the `bulk_actions_run` tool as `idempotency_key`, for 24 hours. A repeat answers with the job the first request created and starts nothing. A key belongs to the person, so a narrower credential of the same person can send it. A repeat is answered only when the caller could read that job and could create it now. Otherwise it answers `409`.
 
@@ -142,7 +146,7 @@ The refusals, before any record is read:
 | --- | --- |
 | `403` | A missing scope or role, a caller the action does not allow, or a module switched off (`entitlement_required`) |
 | `404` | An unknown action, an action the type does not offer, or a list, stage or member in `params` that is not in the workspace |
-| `409` | An `Idempotency-Key` that names a job this caller may not have, or a cancel of an ended job |
+| `409` | An `Idempotency-Key` that names a job this caller may not have, a create while the caller has 5 jobs queued or running, or a cancel of an ended job |
 | `422` | A bad body, bad `params`, a bad filter, an empty selection, a selection over 10,000, a stage of another pipeline, or a list of another type |
 
 The actions, with their params:

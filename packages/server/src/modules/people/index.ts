@@ -77,7 +77,7 @@ export function createPeopleModule(migrationsDirectory: string): KelpieModule {
           q: bulkTermFilter.optional(),
           company_id: bulkIdFilter.optional(),
         }),
-        listIds: (actor, filter, limit) =>
+        listIds: (actor, filter, limit, except) =>
           collectListIds(
             (query) =>
               service.list(
@@ -89,6 +89,7 @@ export function createPeopleModule(migrationsDirectory: string): KelpieModule {
                 query,
               ),
             limit,
+            except,
           ),
         existingIds: (actor, ids) => existingTargetIds(context.db, actor, 'person', ids),
         recordNames: (actor, ids) => targetNames(context.db, actor, 'person', ids),

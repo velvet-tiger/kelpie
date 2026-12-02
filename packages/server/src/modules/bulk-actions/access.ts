@@ -82,6 +82,20 @@ export function refusalFor(actor: Actor, target: BulkActionTarget, action: BulkA
 }
 
 /**
+ * @throws AppError 403 when a scoped credential lacks the target's read scope.
+ *   Role is not checked: every member reads records.
+ */
+export function requireTargetReadable(actor: Actor, target: BulkActionTarget): void {
+  const scope = `${target.resource}:read` as const
+
+  if (!hasApiKeyScope(actor, scope)) {
+    const credential = isOAuthActor(actor) ? 'OAuth token' : 'API key'
+
+    throw new AppError('forbidden', `This ${credential} does not have the ${scope} scope`)
+  }
+}
+
+/**
  * Finds the target and the action a request names, and checks the actor may
  * run it, before any record is read.
  *

@@ -67,7 +67,7 @@ export function createEnquiriesModule(migrationsDirectory: string): KelpieModule
           stage_id: bulkIdFilter.optional(),
           person_id: bulkIdFilter.optional(),
         }),
-        listIds: (actor, filter, limit) =>
+        listIds: (actor, filter, limit, except) =>
           collectListIds(
             (query) =>
               service.list(
@@ -82,6 +82,7 @@ export function createEnquiriesModule(migrationsDirectory: string): KelpieModule
                 query,
               ),
             limit,
+            except,
           ),
         existingIds: (actor, ids) => existingTargetIds(context.db, actor, 'enquiry', ids),
         recordNames: (actor, ids) => targetNames(context.db, actor, 'enquiry', ids),

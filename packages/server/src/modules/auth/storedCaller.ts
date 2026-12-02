@@ -181,7 +181,15 @@ export async function resolveStoredCaller(
     }
     case 'oauth': {
       const grant = await oauthRepository.findGrant(db, caller.grant_id)
-      if (grant === undefined || grant.workspaceId !== workspaceId || grant.userId !== caller.user_id) {
+      // Approving the client again moves the grant to a new connection with
+      // the scopes chosen then. The stored caller's scopes are the old
+      // approval's, so it no longer stands for what the user allows.
+      if (
+        grant === undefined ||
+        grant.workspaceId !== workspaceId ||
+        grant.userId !== caller.user_id ||
+        grant.connectionId !== caller.connection_id
+      ) {
         return { ok: false, cause: 'grant_revoked' }
       }
 

@@ -57,7 +57,7 @@ export function createPlansModule(migrationsDirectory: string): KelpieModule {
           from: isoDateSchema.optional(),
           to: isoDateSchema.optional(),
         }),
-        listIds: (actor, filter, limit) =>
+        listIds: (actor, filter, limit, except) =>
           collectListIds(
             (query) =>
               service.list(
@@ -72,6 +72,7 @@ export function createPlansModule(migrationsDirectory: string): KelpieModule {
                 query,
               ),
             limit,
+            except,
           ),
         existingIds: (actor, ids) => existingTargetIds(context.db, actor, 'plan_item', ids),
         recordNames: (actor, ids) => targetNames(context.db, actor, 'plan_item', ids),

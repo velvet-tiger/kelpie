@@ -73,7 +73,7 @@ export function createEventsModule(migrationsDirectory: string): KelpieModule {
           from: z.iso.datetime().optional(),
           to: z.iso.datetime().optional(),
         }),
-        listIds: (actor, filter, limit) =>
+        listIds: (actor, filter, limit, except) =>
           collectListIds(
             (query) =>
               events.list(
@@ -89,6 +89,7 @@ export function createEventsModule(migrationsDirectory: string): KelpieModule {
                 query,
               ),
             limit,
+            except,
           ),
         existingIds: (actor, ids) => existingTargetIds(context.db, actor, 'event', ids),
         recordNames: (actor, ids) => targetNames(context.db, actor, 'event', ids),
@@ -107,7 +108,7 @@ export function createEventsModule(migrationsDirectory: string): KelpieModule {
           person_id: bulkIdFilter.optional(),
           status: bulkEnumFilter(ATTENDANCE_STATUSES).optional(),
         }),
-        listIds: (actor, filter, limit) =>
+        listIds: (actor, filter, limit, except) =>
           collectListIds(
             (query) =>
               attendances.list(
@@ -120,6 +121,7 @@ export function createEventsModule(migrationsDirectory: string): KelpieModule {
                 query,
               ),
             limit,
+            except,
           ),
         existingIds: (actor, ids) => existingTargetIds(context.db, actor, 'attendance', ids),
         recordNames: (actor, ids) => targetNames(context.db, actor, 'attendance', ids),

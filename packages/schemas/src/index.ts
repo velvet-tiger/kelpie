@@ -753,6 +753,8 @@ export {
   bulkActionRequestSchema,
   bulkJobFailureWireSchema,
   bulkJobSchema,
+  bulkPreviewBody,
+  bulkPreviewRequestSchema,
   bulkSelectionRequestSchema,
 } from './bulkAction.ts'
 export type {
@@ -764,6 +766,8 @@ export type {
   BulkJob,
   BulkJobFailure,
   BulkJobStatus,
+  BulkPreviewInput,
+  BulkPreviewRequest,
   BulkSelection,
   BulkSelectionRequest,
 } from './bulkAction.ts'

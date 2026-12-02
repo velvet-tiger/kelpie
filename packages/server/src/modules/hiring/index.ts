@@ -70,7 +70,7 @@ export function createHiringModule(migrationsDirectory: string): KelpieModule {
           person_id: bulkIdFilter.optional(),
           status: bulkEnumFilter(CANDIDATE_STATUSES).optional(),
         }),
-        listIds: (actor, filter, limit) =>
+        listIds: (actor, filter, limit, except) =>
           collectListIds(
             (query) =>
               hiring.candidates.list(
@@ -83,6 +83,7 @@ export function createHiringModule(migrationsDirectory: string): KelpieModule {
                 query,
               ),
             limit,
+            except,
           ),
         existingIds: (actor, ids) => existingTargetIds(context.db, actor, 'candidate', ids),
         recordNames: (actor, ids) => targetNames(context.db, actor, 'candidate', ids),

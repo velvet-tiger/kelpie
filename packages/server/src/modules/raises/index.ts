@@ -65,7 +65,7 @@ export function createRaisesModule(migrationsDirectory: string): KelpieModule {
           stage_id: bulkIdFilter.optional(),
           person_id: bulkIdFilter.optional(),
         }),
-        listIds: (actor, filter, limit) =>
+        listIds: (actor, filter, limit, except) =>
           collectListIds(
             (query) =>
               service.list(
@@ -79,6 +79,7 @@ export function createRaisesModule(migrationsDirectory: string): KelpieModule {
                 query,
               ),
             limit,
+            except,
           ),
         existingIds: (actor, ids) => existingTargetIds(context.db, actor, 'raise', ids),
         recordNames: (actor, ids) => targetNames(context.db, actor, 'raise', ids),

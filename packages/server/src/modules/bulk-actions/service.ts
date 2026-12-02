@@ -1,5 +1,5 @@
 import { BULK_ACTION_MAX_RECORDS, BULK_JOB_FINAL_STATUSES } from '@kelpie/schemas'
-import type { BulkActionRequest, BulkActionTargetType, BulkJobStatus } from '@kelpie/schemas'
+import type { BulkActionRequest, BulkActionTargetType, BulkJobStatus, BulkPreviewRequest } from '@kelpie/schemas'
 import { z } from 'zod'
 
 import { requireWorkspaceId, toEventActor } from '../../lib/actor.ts'
@@ -11,11 +11,20 @@ import type { IdFactory } from '../../lib/ids.ts'
 import type { JobHandle } from '../../lib/jobs.ts'
 import { readListWindow, toPage } from '../../lib/pagination.ts'
 import type { ListQueryParameters, Page } from '../../lib/pagination.ts'
-import type { BulkAction, BulkActionRegistry } from '../../runtime/bulkActions.ts'
+import type { BulkAction, BulkActionRegistry, BulkActionTarget } from '../../runtime/bulkActions.ts'
 import type { EntitlementRegistry } from '../../runtime/entitlements.ts'
 import type { TransactionScope } from '../../runtime/transaction.ts'
 import { requesterKey, storeCaller } from '../auth/storedCaller.ts'
-import { canReadJob, jobOwnerFilter, moduleEnabled, readableTargetTypes, refusalFor, resolveRunnable } from './access.ts'
+import {
+  canReadJob,
+  jobOwnerFilter,
+  moduleEnabled,
+  readableTargetTypes,
+  refusalFor,
+  requireModuleEnabled,
+  requireTargetReadable,
+  resolveRunnable,
+} from './access.ts'
 import * as repository from './repository.ts'
 import { BULK_JOB_SORTS, DEFAULT_BULK_JOB_SORT } from './repository.ts'
 import type { BulkJobRecord } from './repository.ts'
@@ -40,6 +49,13 @@ const JOB_RETENTION_MS = 30 * 24 * 60 * 60 * 1000
 
 /** How many expired jobs one create removes, so the sweep stays bounded. */
 const SWEEP_LIMIT = 100
+
+/**
+ * How many queued or running jobs one requester may have in a workspace.
+ * Jobs run one at a time per workspace, so more only queue up behind each
+ * other and let one caller hold the queue.
+ */
+export const BULK_ACTIVE_JOBS_PER_REQUESTER = 5
 
 export interface BulkActionsDependencies {
   readonly db: Database
@@ -69,7 +85,7 @@ export interface BulkJobFilters {
 
 export interface BulkActionsService {
   catalog(actor: Actor, targetType: BulkActionTargetType): Promise<readonly BulkCatalogEntry[]>
-  preview(actor: Actor, request: BulkActionRequest): Promise<BulkPreview>
+  preview(actor: Actor, request: BulkPreviewRequest): Promise<BulkPreview>
   create(actor: Actor, request: BulkActionRequest, idempotencyKey: string | undefined): Promise<BulkJobRecord>
   get(actor: Actor, id: string): Promise<BulkJobRecord>
   list(actor: Actor, filters: BulkJobFilters, query: ListQueryParameters): Promise<Page<BulkJobRecord>>
@@ -141,6 +157,24 @@ export function createBulkActionsService(dependencies: BulkActionsDependencies):
     return refusalFor(actor, target, action) === null
   }
 
+  /**
+   * Stopping a job is a change to its records, so the canceller must be able
+   * to start it now: a read-only key reads a job but does not stop it. When
+   * no module registers the action any more, nothing can start it, and a
+   * reader may still stop it.
+   *
+   * @throws AppError 403 with the reason a create would be refused.
+   */
+  function requireMayCancel(actor: Actor, job: BulkJobRecord): void {
+    const target = registry.findTarget(job.targetType)
+    const action = registry.findAction(job.actionKey)
+
+    if (target === undefined || action === undefined) return
+
+    const refusal = refusalFor(actor, target, action)
+    if (refusal !== null) throw refusal
+  }
+
   async function insertAndEnqueue(
     actor: Actor,
     request: BulkActionRequest,
@@ -182,6 +216,48 @@ export function createBulkActionsService(dependencies: BulkActionsDependencies):
     )
   }
 
+  /**
+   * The target a preview counts. With an action, every check a create makes;
+   * without one, only what reading the records needs.
+   */
+  async function previewTarget(actor: Actor, workspaceId: string, request: BulkPreviewRequest): Promise<BulkActionTarget> {
+    if (request.action === undefined) {
+      const target = registry.findTarget(request.target_type)
+
+      if (target === undefined) {
+        throw AppError.notFound(`There are no bulk actions for ${request.target_type} records`)
+      }
+
+      await requireModuleEnabled(entitlements, workspaceId, target)
+      requireTargetReadable(actor, target)
+
+      return target
+    }
+
+    const { target, action } = await resolveRunnable(
+      registry,
+      entitlements,
+      actor,
+      workspaceId,
+      request.target_type,
+      request.action,
+    )
+    await action.check(actor, request.target_type, request.params ?? {})
+
+    return target
+  }
+
+  /** @throws AppError 409 when the requester already has the most active jobs allowed. */
+  async function requireJobRoom(actor: Actor, workspaceId: string): Promise<void> {
+    const active = await repository.countActiveJobs(dependencies.db, workspaceId, requesterKey(actor))
+
+    if (active >= BULK_ACTIVE_JOBS_PER_REQUESTER) {
+      throw AppError.conflict(
+        `You already have ${active} bulk jobs queued or running. Wait for one to end, or cancel one, before starting another`,
+      )
+    }
+  }
+
   return {
     async catalog(actor, targetType) {
       const workspaceId = requireWorkspaceId(actor)
@@ -203,16 +279,7 @@ export function createBulkActionsService(dependencies: BulkActionsDependencies):
 
     async preview(actor, request) {
       const workspaceId = requireWorkspaceId(actor)
-      const { target, action } = await resolveRunnable(
-        registry,
-        entitlements,
-        actor,
-        workspaceId,
-        request.target_type,
-        request.action,
-      )
-
-      await action.check(actor, request.target_type, request.params)
+      const target = await previewTarget(actor, workspaceId, request)
       const selection = await resolveSelection(actor, target, request.selection)
 
       return {
@@ -238,6 +305,7 @@ export function createBulkActionsService(dependencies: BulkActionsDependencies):
         if (earlier !== undefined) return earlier
       }
 
+      await requireJobRoom(actor, workspaceId)
       await action.check(actor, request.target_type, request.params)
       const selection = await resolveSelection(actor, target, request.selection)
       requireRunnableSize(selection)
@@ -278,6 +346,8 @@ export function createBulkActionsService(dependencies: BulkActionsDependencies):
     async cancel(actor, id) {
       const workspaceId = requireWorkspaceId(actor)
       const job = await requireReadable(actor, id)
+
+      requireMayCancel(actor, job)
 
       if (isFinal(job.status)) {
         throw AppError.conflict(`This job has already ended: it is ${job.status}`)

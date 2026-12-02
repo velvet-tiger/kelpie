@@ -51,12 +51,11 @@ export async function resolveSelection(
   }
 
   const except = new Set(selection.except_ids ?? [])
-  // One over the cap after the exceptions, so a selection just over it is seen to be.
-  const matched = await target.matchingIds(actor, selection.filter, BULK_ACTION_MAX_RECORDS + except.size + 1)
-  const recordIds = [...new Set(matched)].filter((id) => !except.has(id))
+  // One over the cap, so a selection just over it is seen to be.
+  const recordIds = await target.matchingIds(actor, selection.filter, BULK_ACTION_MAX_RECORDS + 1, except)
 
   return {
-    recordIds: recordIds.slice(0, BULK_ACTION_MAX_RECORDS + 1),
+    recordIds,
     unknownCount: 0,
     overLimit: recordIds.length > BULK_ACTION_MAX_RECORDS,
   }

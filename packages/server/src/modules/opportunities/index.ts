@@ -66,7 +66,7 @@ export function createOpportunitiesModule(migrationsDirectory: string): KelpieMo
           stage_id: bulkIdFilter.optional(),
           person_id: bulkIdFilter.optional(),
         }),
-        listIds: (actor, filter, limit) =>
+        listIds: (actor, filter, limit, except) =>
           collectListIds(
             (query) =>
               service.list(
@@ -81,6 +81,7 @@ export function createOpportunitiesModule(migrationsDirectory: string): KelpieMo
                 query,
               ),
             limit,
+            except,
           ),
         existingIds: (actor, ids) => existingTargetIds(context.db, actor, 'opportunity', ids),
         recordNames: (actor, ids) => targetNames(context.db, actor, 'opportunity', ids),

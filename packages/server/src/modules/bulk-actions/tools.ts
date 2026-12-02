@@ -1,4 +1,4 @@
-import { bulkActionRequestSchema } from '@kelpie/schemas'
+import { bulkActionRequestSchema, bulkPreviewRequestSchema } from '@kelpie/schemas'
 import { z } from 'zod'
 
 import type { McpToolRegistry } from '../../runtime/module.ts'
@@ -69,11 +69,12 @@ export function registerBulkActionsTools(mcp: McpToolRegistry, service: BulkActi
     name: 'bulk_actions_preview',
     description:
       'Count the records a bulk action would run on, without running it. Check the ' +
-      'count before bulk_actions_run. ' +
+      'count before bulk_actions_run. Leave out action and params to count the ' +
+      'selection alone; that needs only the read scope of the type. ' +
       SELECTION_HELP +
       ' Mirrors POST /v1/bulk-actions/preview.',
     scope: 'bulk_actions:read',
-    inputSchema: bulkActionRequestSchema,
+    inputSchema: bulkPreviewRequestSchema,
     invoke: async (args, actor) => previewResponse(await service.preview(actor, args)),
   })
 

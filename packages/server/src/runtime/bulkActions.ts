@@ -40,7 +40,6 @@ export type BulkRecordOutcome =
   | { readonly result: 'succeeded' }
   | { readonly result: 'skipped'; readonly reason: string }
 
-/** The record's tags, read and written through the owning service. */
 /**
  * What the job knows that one record's run may need. Generic on purpose:
  * an action reads the fields it needs and ignores the rest.
@@ -53,6 +52,7 @@ export interface BulkRunContext {
   readonly jobCreatedAt: Date
 }
 
+/** The record's tags, read and written through the owning service. */
 export interface BulkTagsCapability {
   read(actor: Actor, id: string): Promise<readonly string[]>
   write(actor: Actor, id: string, tags: readonly string[]): Promise<void>
@@ -79,7 +79,7 @@ export interface BulkTargetCapabilities {
 
 export interface BulkActionTargetDefinition<Filter> {
   readonly targetType: BulkActionTargetType
-  /** The resource whose `write` and `delete` scopes guard this type. */
+  /** The resource whose `read`, `write` and `delete` scopes guard this type. */
   readonly resource: BulkActionResource
   /**
    * The filter a selection may give, with the same snake_case keys as the
@@ -87,11 +87,17 @@ export interface BulkActionTargetDefinition<Filter> {
    */
   readonly filter: ZodType<Filter>
   /**
-   * The ids of the records matching `filter`, at most `limit` of them, in
-   * the list's default order. Read through the module's own list, so a filter
-   * selects exactly what the list page shows.
+   * The ids of the records matching `filter`, less those in `except`, at
+   * most `limit` of them, in the list's default order. Read through the
+   * module's own list, so a filter selects exactly what the list page shows.
+   * `collectListIds` does the paging.
    */
-  readonly listIds: (actor: Actor, filter: Filter, limit: number) => Promise<readonly string[]>
+  readonly listIds: (
+    actor: Actor,
+    filter: Filter,
+    limit: number,
+    except: ReadonlySet<string>,
+  ) => Promise<readonly string[]>
   /** Which of `ids` are records of this type in the actor's workspace. */
   readonly existingIds: (actor: Actor, ids: readonly string[]) => Promise<ReadonlySet<string>>
   /**
@@ -114,7 +120,7 @@ export interface BulkActionTarget {
    *
    * @throws AppError 422 when the filter does not parse.
    */
-  matchingIds(actor: Actor, rawFilter: unknown, limit: number): Promise<readonly string[]>
+  matchingIds(actor: Actor, rawFilter: unknown, limit: number, except: ReadonlySet<string>): Promise<readonly string[]>
   existingIds(actor: Actor, ids: readonly string[]): Promise<ReadonlySet<string>>
   recordNames(actor: Actor, ids: readonly string[]): Promise<ReadonlyMap<string, string>>
   readonly capabilities: BulkTargetCapabilities
@@ -213,13 +219,16 @@ export interface BulkActionRegistry {
 }
 
 /**
- * Every granular scope an action needs on a target: the target's own
- * (`people:delete`, `deals:write`) first, then the action's extra ones.
+ * Every granular scope an action needs on a target: the target's read
+ * scope, its write or delete scope (`people:delete`), then the action's
+ * extra ones.
  */
 export function bulkActionScopesFor(target: BulkActionTarget, action: BulkAction): readonly ApiKeyGranularScope[] {
   const own: ApiKeyGranularScope = action.scope === 'delete' ? `${target.resource}:delete` : `${target.resource}:write`
 
-  return [own, ...action.extraScopes]
+  // Read too, for every action: a selection reads the records, a preview
+  // counts them, and the job lists them. A delete scope does not imply it.
+  return [`${target.resource}:read`, own, ...action.extraScopes]
 }
 
 /** `module.action`, lowercase, so a key says which module owns it. */
@@ -257,8 +266,13 @@ function eraseTarget<Filter>(
     resource: definition.resource,
     moduleId,
     structural,
-    matchingIds: (actor, rawFilter, limit) =>
-      definition.listIds(actor, parseOrRefuse(definition.filter, rawFilter, `filter for ${definition.targetType}`), limit),
+    matchingIds: (actor, rawFilter, limit, except) =>
+      definition.listIds(
+        actor,
+        parseOrRefuse(definition.filter, rawFilter, `filter for ${definition.targetType}`),
+        limit,
+        except,
+      ),
     existingIds: (actor, ids) => definition.existingIds(actor, ids),
     recordNames: (actor, ids) =>
       recordNames === undefined ? Promise.resolve(new Map<string, string>()) : recordNames(actor, ids),

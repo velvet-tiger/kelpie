@@ -83,6 +83,26 @@ export const bulkActionRequestSchema = z.strictObject({
 
 export type BulkActionRequest = z.infer<typeof bulkActionRequestSchema>
 
+/**
+ * The body of `POST /v1/bulk-actions/preview`. With an `action`, the preview
+ * checks the action as a create would. Without one, it only counts the
+ * selection, so a client can show a count before the user picks an action.
+ * `params` belong to an action, so they are refused without one.
+ */
+export const bulkPreviewRequestSchema = z
+  .strictObject({
+    target_type: z.enum(BULK_ACTION_TARGET_TYPES),
+    action: z.string().min(1).max(200).optional(),
+    params: z.record(z.string(), z.unknown()).optional(),
+    selection: bulkSelectionRequestSchema,
+  })
+  .refine((body) => body.action !== undefined || body.params === undefined, {
+    message: 'params need an action',
+    path: ['params'],
+  })
+
+export type BulkPreviewRequest = z.infer<typeof bulkPreviewRequestSchema>
+
 export type BulkSelection =
   | { readonly ids: readonly string[] }
   | { readonly filter: Readonly<Record<string, unknown>>; readonly exceptIds?: readonly string[] }
@@ -94,18 +114,30 @@ export interface BulkActionInput {
   readonly selection: BulkSelection
 }
 
-export function bulkActionBody(input: BulkActionInput): Record<string, unknown> {
-  const selection =
-    'ids' in input.selection
-      ? { ids: input.selection.ids }
-      : definedFields({ filter: input.selection.filter, except_ids: input.selection.exceptIds })
+function selectionBody(selection: BulkSelection): Record<string, unknown> {
+  return 'ids' in selection
+    ? { ids: selection.ids }
+    : definedFields({ filter: selection.filter, except_ids: selection.exceptIds })
+}
 
+export function bulkActionBody(input: BulkActionInput): Record<string, unknown> {
   return {
     target_type: input.targetType,
     action: input.action,
     params: input.params ?? {},
-    selection,
+    selection: selectionBody(input.selection),
   }
+}
+
+/** A preview of a selection alone, before an action is picked. */
+export interface BulkPreviewInput {
+  readonly targetType: BulkActionTargetType
+  readonly selection: BulkSelection
+}
+
+/** The body that counts a selection with no action. To preview an action, send `bulkActionBody`. */
+export function bulkPreviewBody(input: BulkPreviewInput): Record<string, unknown> {
+  return { target_type: input.targetType, selection: selectionBody(input.selection) }
 }
 
 /** A catalog entry: an action the caller may run on a type. */

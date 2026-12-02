@@ -1,4 +1,4 @@
-import { BULK_ACTION_TARGET_TYPES, BULK_JOB_STATUSES, bulkActionRequestSchema } from '@kelpie/schemas'
+import { BULK_ACTION_TARGET_TYPES, BULK_JOB_STATUSES, bulkActionRequestSchema, bulkPreviewRequestSchema } from '@kelpie/schemas'
 import type { BulkActionTargetType, BulkJobStatus } from '@kelpie/schemas'
 import type { Context, Hono } from 'hono'
 import { z } from 'zod'
@@ -134,7 +134,7 @@ export function mountBulkActionsRoutes(
   })
 
   router.post('/bulk-actions/preview', async (context) => {
-    const body = await readJsonBody(context, bulkActionRequestSchema)
+    const body = await readJsonBody(context, bulkPreviewRequestSchema)
     const preview = await dependencies.service.preview(await requireActor(context), body)
 
     return context.json(previewResponse(preview))

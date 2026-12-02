@@ -39,6 +39,14 @@ export const BATCH_SIZE = 100
 /** A run that fails is retried twice; the third failure ends the job `failed`. */
 const RETRY_LIMIT = 2
 
+/**
+ * How long one run may take before the queue ends it and counts a failed
+ * attempt. Sized for 10,000 records at about half a second each, a delete
+ * with cascades among them. pg-boss's default of 15 minutes would cut a
+ * large job and spend its retries while it was making progress.
+ */
+export const RUN_EXPIRY_SECONDS = 2 * 60 * 60
+
 export const runBulkJobDataSchema = z.strictObject({
   workspaceId: z.string().min(1),
   jobId: z.string().min(1),
@@ -183,12 +191,17 @@ async function storableFailures(
   ]
 }
 
+async function recordExists(prepared: Prepared, id: string): Promise<boolean> {
+  return (await prepared.target.existingIds(prepared.actor, [id])).has(id)
+}
+
 /**
  * Runs one batch of records, one service call each.
  *
  * Only an `AppError` is a record failure: it is the refusal the single-record
- * call would give. Anything else is a fault in the job itself, so it is
- * thrown, the batch's progress is not saved, and the queue retries the job.
+ * call would give. A `not_found` for a record that no longer exists is a
+ * skip. Anything else is a fault in the job itself, so it is thrown, the
+ * batch's progress is not saved, and the queue retries the job.
  */
 async function runBatch(
   job: BulkJobRecord,
@@ -210,6 +223,13 @@ async function runBatch(
       else skipped += 1
     } catch (error: unknown) {
       if (!(error instanceof AppError)) throw error
+
+      if (error.code === 'not_found' && !(await recordExists(prepared, id))) {
+        // The record went away since the job was created. A not_found about
+        // anything else (a stage or an owner deleted meanwhile) is a failure.
+        skipped += 1
+        continue
+      }
 
       failed.push({ id, error })
     }
@@ -250,7 +270,10 @@ export async function runBulkJob(
     return
   }
 
-  await repository.markRunning(dependencies.db, job.workspaceId, job.id, dependencies.now())
+  // Undefined when the job ended since the read above: a cancel of a queued
+  // job ends it at once, without a flag for the loop to see.
+  const running = await repository.markRunning(dependencies.db, job.workspaceId, job.id, dependencies.now())
+  if (running === undefined) return
 
   // The ids that named no record are counted already and are not in `record_ids`.
   const unknownCount = job.totalCount - job.recordCount
@@ -262,7 +285,7 @@ export async function runBulkJob(
     }
 
     const current = await repository.findJob(dependencies.db, job.workspaceId, job.id)
-    if (current === undefined) return
+    if (current === undefined || isFinal(current.status)) return
     if (current.cancelRequestedAt !== null) {
       await endJob(dependencies, current, 'cancelled', null)
       return
@@ -284,7 +307,9 @@ export async function runBulkJob(
     }
 
     progress = await runBatch(job, allowed, ids, progress)
-    await repository.saveProgress(dependencies.db, job.workspaceId, job.id, progress)
+
+    // False when the job ended during the batch. Its counts are the ones it ended with.
+    if (!(await repository.saveProgress(dependencies.db, job.workspaceId, job.id, progress))) return
   }
 
   await endJob(dependencies, job, progress.failedCount > 0 ? 'completed_with_errors' : 'completed', null)
@@ -305,7 +330,13 @@ export function defineRunBulkJob(dependencies: BulkRunnerDependencies): JobDefin
   return {
     name: RUN_BULK_JOB,
     schema: runBulkJobDataSchema,
-    defaults: { retryLimit: RETRY_LIMIT, retryDelay: 30, retryBackoff: true, groupConcurrency: 1 },
+    defaults: {
+      retryLimit: RETRY_LIMIT,
+      retryDelay: 30,
+      retryBackoff: true,
+      groupConcurrency: 1,
+      expireInSeconds: RUN_EXPIRY_SECONDS,
+    },
     handler: async ({ data, signal, lastAttempt, log }) => {
       try {
         await runBulkJob(dependencies, data, signal)

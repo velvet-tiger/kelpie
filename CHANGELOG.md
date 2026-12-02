@@ -21,16 +21,25 @@ While the major version is `0`, a minor bump may break the API.
   through its own module's service in a transaction of its own. A job keeps
   its first 500 failures, saves progress every 100 records, resumes after a
   restart without changing a record twice, and checks the caller again before
-  each batch. A finished job is deleted after 30 days. Core ships delete, add
+  each batch. Approving the same OAuth client again stops its jobs at the next
+  batch. One run may last 2 hours before the queue retries it. A record that is
+  gone is skipped; a `404` about anything else is a failure. A finished job
+  created more than 30 days ago is deleted when a later job is created, up to
+  100 at each create. One requester may have 5 jobs queued or running in a
+  workspace; another create answers `409`. The preview takes a body without
+  `action` and `params` to count the selection alone, which needs only the
+  type's read scope. Core ships delete, add
   to and remove from a list, add and remove tags, and set owner, plus actions
   for each record type: set a field, move a pipeline stage, close an enquiry,
   mark a raise passed, confirm decisions (a signed-in member only) and update
   plan items. The new scope `bulk_actions:read` guards every route and tool,
-  and `read:objects` and `read:all` include it. A job also needs the write or
-  delete scope a single change needs on that type. Modules add targets and
+  and `read:objects` and `read:all` include it. A job also needs the type's
+  read scope and the write or delete scope a single change needs on that type,
+  and cancelling a job needs the same scopes as starting it. Modules add targets and
   actions through the new `context.bulkActions` API; its types
   (`BulkActionRegistry`, `BulkActionDefinition`, `BulkRunContext` and others)
-  are exported from `@kelpie/server`. Migration `0071_bulk_jobs` adds the
+  are exported from `@kelpie/server`. `@kelpie/schemas` exports
+  `bulkPreviewRequestSchema` and `bulkPreviewBody` for the preview body. Migration `0071_bulk_jobs` adds the
   `bulk_jobs` table. In the UI, the People, Companies, Deals, Enquiries,
   Opportunities, Partnerships, Raises, Events and Decisions lists get row
   selection, select all that match, an Actions menu from the catalog, a

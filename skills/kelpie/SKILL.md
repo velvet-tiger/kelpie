@@ -90,6 +90,7 @@ The `bulk_actions_*` tools run one action over many records of one type, as a ba
 - Call `bulk_actions_preview` with the same body first. Tell the user how many records the job will change, and get a clear "yes" before you call `bulk_actions_run`. For a delete, apply the rules under Deletes.
 - `selection` is `{ ids: [...] }` or `{ filter: {...}, except_ids: [...] }`. A filter takes the same keys as the type's list tool, without `cursor`, `limit` or `sort`.
 - Send an `idempotency_key` with `bulk_actions_run`, so a retry does not start a second job.
+- You may have 5 jobs queued or running at once. Over that, `bulk_actions_run` is refused until one ends.
 - Follow the job with `bulk_actions_get`. Tell the user how many records succeeded, were skipped and failed, and the reasons for the failures.
 - `decisions.confirm` is for a member in the app. You cannot run it.
 

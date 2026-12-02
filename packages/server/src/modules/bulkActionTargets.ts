@@ -43,26 +43,31 @@ export function bulkEnumFilter<const Value extends string>(
 }
 
 /**
- * The ids a list answers for a filter, page by page, until there are `limit`
- * of them or the list ends.
+ * The ids a list answers for a filter, page by page, leaving out `except`,
+ * until there are `limit` of them or the list ends.
  *
  * Through the module's own `list`, not a query of its own, so a filter
  * selection holds exactly the records the list page shows for that filter.
+ * The exceptions are dropped while paging, so they never take room under
+ * the limit, and the paging stops as soon as the limit is reached.
  */
 export async function collectListIds(
   listPage: (query: ListQueryParameters) => Promise<Page<{ readonly id: string }>>,
   limit: number,
+  except: ReadonlySet<string>,
 ): Promise<readonly string[]> {
-  const ids: string[] = []
+  const ids = new Set<string>()
   let cursor: string | undefined
 
-  while (ids.length < limit) {
+  while (ids.size < limit) {
     const page = await listPage({
-      limit: String(Math.min(MAX_PAGE_SIZE, limit - ids.length)),
+      limit: String(Math.min(MAX_PAGE_SIZE, limit - ids.size)),
       ...(cursor === undefined ? {} : { cursor }),
     })
 
-    ids.push(...page.items.map((item) => item.id))
+    for (const item of page.items) {
+      if (ids.size < limit && !except.has(item.id)) ids.add(item.id)
+    }
 
     if (page.nextCursor === null) {
       break
@@ -71,7 +76,7 @@ export async function collectListIds(
     cursor = page.nextCursor
   }
 
-  return ids
+  return [...ids]
 }
 
 /** Which of `ids` are records of `targetType` in the actor's workspace. One query. */
@@ -173,21 +178,7 @@ export function ownerThrough(service: OwnedService): BulkOwnerCapability {
   }
 }
 
-const NOT_FOUND: BulkRecordOutcome = { result: 'skipped', reason: 'not_found' }
 const UNCHANGED: BulkRecordOutcome = { result: 'skipped', reason: 'unchanged' }
-
-/** Runs `step`, answering `not_found` when the record went away since the job was created. */
-export async function unlessGone(step: () => Promise<BulkRecordOutcome>): Promise<BulkRecordOutcome> {
-  try {
-    return await step()
-  } catch (error: unknown) {
-    if (error instanceof AppError && error.code === 'not_found') {
-      return NOT_FOUND
-    }
-
-    throw error
-  }
-}
 
 /** What a module states to get an action that sets fields on one type of record. */
 export interface SetFieldActionSpec<Params, View> {
@@ -210,7 +201,8 @@ export interface SetFieldActionSpec<Params, View> {
 /**
  * An action that changes fields of one record type through its service.
  * A record that already holds the value is `skipped`, so a rerun changes
- * nothing twice, and one that is gone is `skipped` as `not_found`.
+ * nothing twice. A record that is gone answers the service's `not_found`,
+ * which the runner counts as skipped once it sees the record is gone.
  */
 export function setFieldAction<Params, View>(spec: SetFieldActionSpec<Params, View>): BulkActionDefinition<Params> {
   const check = spec.check
@@ -224,13 +216,12 @@ export function setFieldAction<Params, View>(spec: SetFieldActionSpec<Params, Vi
     destructive: spec.destructive ?? false,
     ...(spec.refuses === undefined ? {} : { refuses: spec.refuses }),
     ...(check === undefined ? {} : { check: (actor: Actor, _targetType: BulkActionTargetType, params: Params) => check(actor, params) }),
-    run: (actor, _targetType, recordId, params) =>
-      unlessGone(async () => {
-        if (spec.isSet(await spec.get(actor, recordId), params)) return UNCHANGED
+    run: async (actor, _targetType, recordId, params) => {
+      if (spec.isSet(await spec.get(actor, recordId), params)) return UNCHANGED
 
-        await spec.write(actor, recordId, params)
-        return { result: 'succeeded' }
-      }),
+      await spec.write(actor, recordId, params)
+      return { result: 'succeeded' }
+    },
   }
 }
 
