@@ -15,6 +15,7 @@ import { useTimezone } from '../api/resources/account.ts'
 import { AddRecordPanel } from '../components/AddRecordPanel.tsx'
 import type { AddRecordValues } from '../components/AddRecordPanel.tsx'
 import { CompanyLink, RecordLink } from '../components/CellLinks.tsx'
+import { BulkActions } from '../components/BulkActions.tsx'
 import { Chip } from '../components/Chip.tsx'
 import type { ChipTone } from '../components/Chip.tsx'
 import { ColumnPicker } from '../components/ColumnPicker.tsx'
@@ -25,6 +26,7 @@ import { PageHeader } from '../components/PageHeader.tsx'
 import { Paginator } from '../components/Paginator.tsx'
 import { ErrorPanel, LoadingPanel } from '../components/QueryState.tsx'
 import { SegmentedControl } from '../components/SegmentedControl.tsx'
+import { useBulkSelection } from '../lib/bulkSelection.ts'
 import { formatDate, formatDay } from '../lib/dates.ts'
 import { useListView } from '../lib/listView.ts'
 import { DUE_BUCKETS, byDateThenTitle, dueBucketFor, nextOpenByTarget } from '../lib/plan.ts'
@@ -108,6 +110,15 @@ export function EnquiriesPage(): React.JSX.Element {
   const visibleEnquiries = enquiries.records.filter((enquiry) =>
     visibleStageIds.has(enquiry.stageId),
   )
+
+  // The board has no checkboxes, so a selection lives only in the list, and
+  // switching view clears it. The Open scope is a filter on stage, so a
+  // filter selection names the open stages the list is showing.
+  const openStageIds = visibleStages.map((stage) => stage.id)
+  const bulk = useBulkSelection({
+    filter: scope === 'open' && openStageIds.length > 0 ? { stage_id: openStageIds } : {},
+    resetOn: [sort, view],
+  })
 
   const askedIds = visibleEnquiries.slice(0, MAX_PAGE_SIZE).map((enquiry) => enquiry.id)
   const planItems = usePlanItems(
@@ -376,6 +387,15 @@ export function EnquiriesPage(): React.JSX.Element {
         <LoadingPanel label="Loading enquiries…" />
       ) : (
         <>
+          {view === 'list' && (
+            <BulkActions
+              targetType="enquiry"
+              selection={bulk}
+              pageIds={visibleEnquiries.map((enquiry) => enquiry.id)}
+              hasNextPage={enquiries.hasNext}
+              noun={{ one: 'enquiry', many: 'enquiries' }}
+            />
+          )}
           {view === 'list' && <Paginator list={enquiries} placement="top" />}
           {view === 'columns' ? (
             <KanbanBoard
@@ -433,6 +453,7 @@ export function EnquiriesPage(): React.JSX.Element {
                 listView.setSort(next)
               }}
               visibleColumnKeys={listView.visibleKeys}
+              selection={{ ...bulk, rowLabel: (enquiry) => enquiry.name }}
             />
           )}
           {updateEnquiry.error !== null && (

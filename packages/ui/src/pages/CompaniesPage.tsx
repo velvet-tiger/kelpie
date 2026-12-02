@@ -8,6 +8,7 @@ import { useCompanies, useCreateCompany } from '../api/resources/companies.ts'
 import { RecordLink, WebsiteLink } from '../components/CellLinks.tsx'
 import { AddRecordPanel } from '../components/AddRecordPanel.tsx'
 import type { AddRecordValues } from '../components/AddRecordPanel.tsx'
+import { BulkActions } from '../components/BulkActions.tsx'
 import { Chip } from '../components/Chip.tsx'
 import type { ChipTone } from '../components/Chip.tsx'
 import { ColumnPicker } from '../components/ColumnPicker.tsx'
@@ -16,6 +17,7 @@ import type { Column } from '../components/DataTable.tsx'
 import { FilterBar, PageHeader } from '../components/PageHeader.tsx'
 import { Paginator } from '../components/Paginator.tsx'
 import { ErrorPanel, LoadingPanel } from '../components/QueryState.tsx'
+import { useBulkSelection } from '../lib/bulkSelection.ts'
 import { formatDate } from '../lib/dates.ts'
 import { useListView } from '../lib/listView.ts'
 import { serverSortOnly } from '../lib/sort.ts'
@@ -50,6 +52,7 @@ export function CompaniesPage(): React.JSX.Element {
     term: hasFilter ? term.trim() : undefined,
     sort: serverSortOnly(sort, SERVER_SORT_KEYS),
   })
+  const bulk = useBulkSelection({ filter: hasFilter ? { q: term.trim() } : {}, resetOn: [sort] })
   const headcounts = useCompanyHeadcounts(companies.records.map((company) => company.id))
   const createCompany = useCreateCompany()
 
@@ -215,7 +218,15 @@ export function CompaniesPage(): React.JSX.Element {
           />
         }
       />
-      <FilterBar value={term} onChange={setTerm} placeholder="Filter by name, type, tags…" />
+      <BulkActions
+        targetType="company"
+        selection={bulk}
+        pageIds={companies.records.map((company) => company.id)}
+        hasNextPage={companies.hasNext}
+        noun={{ one: 'company', many: 'companies' }}
+      >
+        <FilterBar value={term} onChange={setTerm} placeholder="Filter by name, type, tags…" />
+      </BulkActions>
 
       {adding && (
         <AddRecordPanel
@@ -263,6 +274,7 @@ export function CompaniesPage(): React.JSX.Element {
             sort={sort}
             onSortChange={setSort}
             visibleColumnKeys={listView.visibleKeys}
+            selection={{ ...bulk, rowLabel: (company) => company.name }}
           />
           {!headcounts.isComplete && !headcounts.isLoading && (
             <p className="mt-2 text-[11px] text-ink-faint">

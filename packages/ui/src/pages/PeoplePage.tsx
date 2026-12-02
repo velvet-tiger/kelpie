@@ -13,12 +13,14 @@ import { Chip } from '../components/Chip.tsx'
 import { SocialNetworkIcon } from '../components/SocialNetworkIcon.tsx'
 import { ColumnPicker } from '../components/ColumnPicker.tsx'
 import { DataTable } from '../components/DataTable.tsx'
+import { BulkActions } from '../components/BulkActions.tsx'
 import { AddFromNotesButton } from '../components/PersonIntakePanel.tsx'
 import { personIntakeTask } from '../components/personIntakeTask.tsx'
 import type { Column } from '../components/DataTable.tsx'
 import { FilterBar, PageHeader } from '../components/PageHeader.tsx'
 import { Paginator } from '../components/Paginator.tsx'
 import { ErrorPanel, LoadingPanel } from '../components/QueryState.tsx'
+import { useBulkSelection } from '../lib/bulkSelection.ts'
 import { formatDate } from '../lib/dates.ts'
 import { useListView } from '../lib/listView.ts'
 import { serverSortOnly } from '../lib/sort.ts'
@@ -63,6 +65,7 @@ export function PeoplePage(): React.JSX.Element {
     term: hasFilter ? term.trim() : undefined,
     sort: serverSortOnly(sort, SERVER_SORT_KEYS),
   })
+  const bulk = useBulkSelection({ filter: hasFilter ? { q: term.trim() } : {}, resetOn: [sort] })
   const directory = usePeopleDirectory(people.records.map((person) => person.id))
   const createPerson = useCreatePerson()
   const aiDrawer = useAiDrawer()
@@ -259,11 +262,19 @@ export function PeoplePage(): React.JSX.Element {
           </>
         }
       />
-      <FilterBar
-        value={term}
-        onChange={setTerm}
-        placeholder="Filter by name, position, company…"
-      />
+      <BulkActions
+        targetType="person"
+        selection={bulk}
+        pageIds={people.records.map((person) => person.id)}
+        hasNextPage={people.hasNext}
+        noun={{ one: 'person', many: 'people' }}
+      >
+        <FilterBar
+          value={term}
+          onChange={setTerm}
+          placeholder="Filter by name, position, company…"
+        />
+      </BulkActions>
 
       {adding && (
         <AddRecordPanel
@@ -311,6 +322,7 @@ export function PeoplePage(): React.JSX.Element {
             sort={sort}
             onSortChange={setSort}
             visibleColumnKeys={listView.visibleKeys}
+            selection={{ ...bulk, rowLabel: (person) => person.name }}
           />
           {!directory.isComplete && !directory.isLoading && (
             <p className="mt-2 text-[11px] text-ink-faint">

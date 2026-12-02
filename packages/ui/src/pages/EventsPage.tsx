@@ -9,6 +9,7 @@ import { Link, useNavigate } from 'react-router'
 
 import { useTimezone } from '../api/resources/account.ts'
 import { useCreateEvent, useEvents } from '../api/resources/events.ts'
+import { BulkActions } from '../components/BulkActions.tsx'
 import { RecordLink } from '../components/CellLinks.tsx'
 import { Chip } from '../components/Chip.tsx'
 import type { ChipTone } from '../components/Chip.tsx'
@@ -19,6 +20,8 @@ import { FilterBar, PageHeader } from '../components/PageHeader.tsx'
 import { Paginator } from '../components/Paginator.tsx'
 import { ErrorPanel, LoadingPanel } from '../components/QueryState.tsx'
 import { SegmentedControl } from '../components/SegmentedControl.tsx'
+import { useBulkSelection } from '../lib/bulkSelection.ts'
+import type { BulkFilter } from '../lib/bulkSelection.ts'
 import { formatDateTime } from '../lib/dates.ts'
 import { useListView } from '../lib/listView.ts'
 import { serverSortOnly } from '../lib/sort.ts'
@@ -85,6 +88,13 @@ export function EventsPage(): React.JSX.Element {
     ),
     limit: board === 'calendar' ? 200 : undefined,
   })
+  // The calendar has no checkboxes, so switching to it clears a selection.
+  const bulkFilter: BulkFilter = {
+    ...(term.trim().length > 0 ? { q: term.trim() } : {}),
+    ...(fromTo.from === undefined ? {} : { from: fromTo.from }),
+    ...(fromTo.to === undefined ? {} : { to: fromTo.to }),
+  }
+  const bulk = useBulkSelection({ filter: bulkFilter, resetOn: [sort, board] })
 
   async function addEvent(event: FormEvent): Promise<void> {
     event.preventDefault()
@@ -201,7 +211,15 @@ export function EventsPage(): React.JSX.Element {
         }
       />
 
-      <FilterBar value={term} onChange={setTerm} placeholder="Search events…" />
+      <BulkActions
+        targetType="event"
+        selection={bulk}
+        pageIds={events.records.map((record) => record.id)}
+        hasNextPage={events.hasNext}
+        noun={{ one: 'event', many: 'events' }}
+      >
+        <FilterBar value={term} onChange={setTerm} placeholder="Search events…" />
+      </BulkActions>
 
       {adding && (
         <form
@@ -274,6 +292,7 @@ export function EventsPage(): React.JSX.Element {
             sort={sort}
             onSortChange={setSort}
             visibleColumnKeys={listView.visibleKeys}
+            selection={{ ...bulk, rowLabel: (record) => record.name }}
           />
           <Paginator list={events} />
         </>

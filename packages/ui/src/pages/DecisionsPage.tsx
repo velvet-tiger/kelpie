@@ -12,6 +12,7 @@ import { useOpportunities } from '../api/resources/opportunities.ts'
 import { usePartnerships } from '../api/resources/partnerships.ts'
 import { usePeople } from '../api/resources/people.ts'
 import { useRaises } from '../api/resources/raises.ts'
+import { BulkActions } from '../components/BulkActions.tsx'
 import { ColumnPicker } from '../components/ColumnPicker.tsx'
 import { DataTable } from '../components/DataTable.tsx'
 import type { Column } from '../components/DataTable.tsx'
@@ -23,6 +24,7 @@ import {
 import { FilterBar, PageHeader } from '../components/PageHeader.tsx'
 import { Paginator } from '../components/Paginator.tsx'
 import { ErrorPanel, LoadingPanel } from '../components/QueryState.tsx'
+import { useBulkSelection } from '../lib/bulkSelection.ts'
 import { formatDate } from '../lib/dates.ts'
 import { serverSortOnly } from '../lib/sort.ts'
 import { useListView } from '../lib/listView.ts'
@@ -146,6 +148,10 @@ export function DecisionsPage(): React.JSX.Element {
     term: term.trim().length > 0 ? term.trim() : undefined,
     sort: serverSortOnly(sort, SERVER_SORT_KEYS),
   })
+  const bulk = useBulkSelection({
+    filter: term.trim().length > 0 ? { q: term.trim() } : {},
+    resetOn: [sort],
+  })
   const confirmDecision = useConfirmDecision()
   const directory = useTargetDirectory()
   const members = useMembers()
@@ -261,7 +267,15 @@ export function DecisionsPage(): React.JSX.Element {
           />
         }
       />
-      <FilterBar value={term} onChange={setTerm} placeholder="Filter decisions…" />
+      <BulkActions
+        targetType="decision"
+        selection={bulk}
+        pageIds={decisions.records.map((decision) => decision.id)}
+        hasNextPage={decisions.hasNext}
+        noun={{ one: 'decision', many: 'decisions' }}
+      >
+        <FilterBar value={term} onChange={setTerm} placeholder="Filter decisions…" />
+      </BulkActions>
 
       <ConfirmedAnnouncement count={confirmDecision.confirmedCount} />
       {confirmDecision.error !== null && (
@@ -285,10 +299,16 @@ export function DecisionsPage(): React.JSX.Element {
             sort={sort}
             onSortChange={setSort}
             visibleColumnKeys={listView.visibleKeys}
+            selection={{ ...bulk, rowLabel: (decision) => shortLabel(decision.body) }}
           />
           <Paginator list={decisions} />
         </>
       )}
     </div>
   )
+}
+
+/** A decision's body is prose, so a checkbox label takes its opening words. */
+function shortLabel(body: string): string {
+  return body.length > 60 ? `${body.slice(0, 60)}…` : body
 }

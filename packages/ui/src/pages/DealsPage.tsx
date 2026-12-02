@@ -11,6 +11,7 @@ import { useTimezone } from '../api/resources/account.ts'
 import { AddCompanyRecordPanel } from '../components/AddRecordPanel.tsx'
 import type { AddRecordValues } from '../components/AddRecordPanel.tsx'
 import { CompanyLink, RecordLink } from '../components/CellLinks.tsx'
+import { BulkActions } from '../components/BulkActions.tsx'
 import { Chip } from '../components/Chip.tsx'
 import type { ChipTone } from '../components/Chip.tsx'
 import { ColumnPicker } from '../components/ColumnPicker.tsx'
@@ -21,6 +22,7 @@ import { PageHeader } from '../components/PageHeader.tsx'
 import { Paginator } from '../components/Paginator.tsx'
 import { ErrorPanel, LoadingPanel } from '../components/QueryState.tsx'
 import { SegmentedControl } from '../components/SegmentedControl.tsx'
+import { useBulkSelection } from '../lib/bulkSelection.ts'
 import { formatDate, formatDay } from '../lib/dates.ts'
 import { useListView } from '../lib/listView.ts'
 import { formatMoney } from '../lib/money.ts'
@@ -115,6 +117,15 @@ export function DealsPage(): React.JSX.Element {
   const visibleStages = scope === 'open' ? allStages.filter((stage) => stage.open) : allStages
   const visibleStageIds = new Set(visibleStages.map((stage) => stage.id))
   const visibleDeals = deals.records.filter((deal) => visibleStageIds.has(deal.stageId))
+
+  // The board has no checkboxes, so a selection lives only in the list, and
+  // switching view clears it. The Open scope is a filter on stage, so a
+  // filter selection names the open stages the list is showing.
+  const openStageIds = visibleStages.map((stage) => stage.id)
+  const bulk = useBulkSelection({
+    filter: scope === 'open' && openStageIds.length > 0 ? { stage_id: openStageIds } : {},
+    resetOn: [sort, view],
+  })
 
   // The next-step column asks about the deals on screen by id. `?target_id=`
   // takes at most one page of them (`docs/agents/api-and-webhooks.md`), so past that ceiling the rest
@@ -438,6 +449,15 @@ export function DealsPage(): React.JSX.Element {
         <LoadingPanel label="Loading deals…" />
       ) : (
         <>
+          {view === 'list' && (
+            <BulkActions
+              targetType="deal"
+              selection={bulk}
+              pageIds={visibleDeals.map((deal) => deal.id)}
+              hasNextPage={deals.hasNext}
+              noun={{ one: 'deal', many: 'deals' }}
+            />
+          )}
           {view === 'list' && <Paginator list={deals} placement="top" />}
           {view === 'columns' ? (
             <KanbanBoard
@@ -495,6 +515,7 @@ export function DealsPage(): React.JSX.Element {
                 listView.setSort(next)
               }}
               visibleColumnKeys={listView.visibleKeys}
+              selection={{ ...bulk, rowLabel: (deal) => deal.name }}
             />
           )}
           {updateDeal.error !== null && (
