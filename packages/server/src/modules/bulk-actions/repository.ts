@@ -5,7 +5,8 @@ import type { SQL } from 'drizzle-orm'
 
 import { keysetCondition, orderByWindow, timestampSort } from '../../lib/pagination.ts'
 import type { ListWindow, SortableFields } from '../../lib/pagination.ts'
-import type { Queryable } from '../../runtime/transaction.ts'
+import type { Queryable, Transaction } from '../../runtime/transaction.ts'
+import { workspaces } from '../workspace/schema.ts'
 import { bulkJobs } from './schema.ts'
 import type { StoredBulkFailure } from './schema.ts'
 
@@ -221,6 +222,26 @@ export async function saveProgress(
     .returning({ id: bulkJobs.id })
 
   return updated.length > 0
+}
+
+/**
+ * Serialises job creates in a workspace until the transaction ends.
+ *
+ * A create is refused from a count of active jobs, and two that count at the
+ * same time both see room for one more. Count after this returns; a count
+ * from before it may be out of date.
+ *
+ * The lock is on the workspace row, at `NO KEY UPDATE` strength, the lock a
+ * webhook registration and a membership change take. A stronger lock would
+ * also stop every insert of a row that refers to the workspace. A lock on the
+ * requester's job rows would not do: a requester with none has no row to lock.
+ */
+export async function lockJobCreates(tx: Transaction, workspaceId: string): Promise<void> {
+  await tx
+    .select({ id: workspaces.id })
+    .from(workspaces)
+    .where(eq(workspaces.id, workspaceId))
+    .for('no key update')
 }
 
 /** How many of this requester's jobs in the workspace are queued or running. */

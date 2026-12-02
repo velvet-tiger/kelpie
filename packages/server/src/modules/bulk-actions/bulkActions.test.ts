@@ -953,6 +953,22 @@ describe.skipIf(connectionString === undefined)('bulk actions', () => {
     })
   })
 
+  describe('active job cap under concurrent creates', () => {
+    it('lets exactly the cap through when one requester creates at once', async () => {
+      const ada = await createPerson('Ada')
+      const body = { target_type: 'person', action: 'core.add_tags', params: { tags: ['x'] }, selection: { ids: [ada] } }
+
+      const responses = await Promise.all(
+        Array.from({ length: BULK_ACTIVE_JOBS_PER_REQUESTER + 2 }, async () => post(body)),
+      )
+      const statuses = responses.map((response) => response.status).sort()
+
+      expect(statuses.filter((status) => status === 202)).toHaveLength(BULK_ACTIVE_JOBS_PER_REQUESTER)
+      expect(statuses.filter((status) => status === 409)).toHaveLength(2)
+      expect(takeBulkJobs()).toHaveLength(BULK_ACTIVE_JOBS_PER_REQUESTER)
+    })
+  })
+
   describe('a job that ends while the worker reads it', () => {
     it('runs nothing when a queued job is cancelled between the first read and the start', async () => {
       await createPerson('Ada')

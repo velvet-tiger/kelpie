@@ -13,7 +13,7 @@ import { readListWindow, toPage } from '../../lib/pagination.ts'
 import type { ListQueryParameters, Page } from '../../lib/pagination.ts'
 import type { BulkAction, BulkActionRegistry, BulkActionTarget } from '../../runtime/bulkActions.ts'
 import type { EntitlementRegistry } from '../../runtime/entitlements.ts'
-import type { TransactionScope } from '../../runtime/transaction.ts'
+import type { Queryable, TransactionScope } from '../../runtime/transaction.ts'
 import { requesterKey, storeCaller } from '../auth/storedCaller.ts'
 import {
   canReadJob,
@@ -190,6 +190,10 @@ export function createBulkActionsService(dependencies: BulkActionsDependencies):
 
     return dependencies.transaction(
       async ({ tx, jobs }) => {
+        // Taken first, so the count below and the insert are one step per workspace.
+        await repository.lockJobCreates(tx, workspaceId)
+        await requireJobRoom(tx, actor, workspaceId)
+
         const job = await repository.insertJob(tx, {
           id: dependencies.createId('bulkJob'),
           workspaceId,
@@ -247,9 +251,15 @@ export function createBulkActionsService(dependencies: BulkActionsDependencies):
     return target
   }
 
-  /** @throws AppError 409 when the requester already has the most active jobs allowed. */
-  async function requireJobRoom(actor: Actor, workspaceId: string): Promise<void> {
-    const active = await repository.countActiveJobs(dependencies.db, workspaceId, requesterKey(actor))
+  /**
+   * Called once early, so a full requester is refused before the selection is
+   * read, and again under `lockJobCreates` in the insert's transaction. Only
+   * the locked count holds against concurrent creates.
+   *
+   * @throws AppError 409 when the requester already has the most active jobs allowed.
+   */
+  async function requireJobRoom(db: Queryable, actor: Actor, workspaceId: string): Promise<void> {
+    const active = await repository.countActiveJobs(db, workspaceId, requesterKey(actor))
 
     if (active >= BULK_ACTIVE_JOBS_PER_REQUESTER) {
       throw AppError.conflict(
@@ -305,7 +315,7 @@ export function createBulkActionsService(dependencies: BulkActionsDependencies):
         if (earlier !== undefined) return earlier
       }
 
-      await requireJobRoom(actor, workspaceId)
+      await requireJobRoom(dependencies.db, actor, workspaceId)
       await action.check(actor, request.target_type, request.params)
       const selection = await resolveSelection(actor, target, request.selection)
       requireRunnableSize(selection)
