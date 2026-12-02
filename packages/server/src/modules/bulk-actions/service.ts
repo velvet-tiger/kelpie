@@ -102,19 +102,43 @@ export function createBulkActionsService(dependencies: BulkActionsDependencies):
     return job
   }
 
-  /** The job an earlier create with this key made, if it is inside the replay window. */
+  /**
+   * The job an earlier create with this key made, if it is inside the replay
+   * window. The key belongs to the person, not the credential, so the same
+   * person on a narrower key or grant can send it. A replay is answered only
+   * when this caller could read the job and could create it now.
+   *
+   * @throws AppError 409 when the key names a job this caller may not have.
+   */
   async function replayed(actor: Actor, key: string): Promise<BulkJobRecord | undefined> {
     const workspaceId = requireWorkspaceId(actor)
     const earlier = await repository.findJobByIdempotencyKey(dependencies.db, workspaceId, requesterKey(actor), key)
 
     if (earlier === undefined) return undefined
 
-    if (dependencies.now().getTime() - earlier.createdAt.getTime() < BULK_IDEMPOTENCY_WINDOW_MS) {
-      return earlier
+    if (dependencies.now().getTime() - earlier.createdAt.getTime() >= BULK_IDEMPOTENCY_WINDOW_MS) {
+      await repository.clearIdempotencyKey(dependencies.db, workspaceId, earlier.id)
+      return undefined
     }
 
-    await repository.clearIdempotencyKey(dependencies.db, workspaceId, earlier.id)
-    return undefined
+    if (!(await mayReplay(actor, workspaceId, earlier))) {
+      throw AppError.conflict('This Idempotency-Key was already used for a job this connection may not read')
+    }
+
+    return earlier
+  }
+
+  async function mayReplay(actor: Actor, workspaceId: string, job: BulkJobRecord): Promise<boolean> {
+    if (!canReadJob(registry, actor, job)) return false
+
+    const target = registry.findTarget(job.targetType)
+    const action = registry.findAction(job.actionKey)
+
+    if (target === undefined || action === undefined || !action.appliesTo(target)) return false
+    if (!(await moduleEnabled(entitlements, workspaceId, target))) return false
+    if (!(await moduleEnabled(entitlements, workspaceId, action))) return false
+
+    return refusalFor(actor, target, action) === null
   }
 
   async function insertAndEnqueue(
@@ -199,12 +223,7 @@ export function createBulkActionsService(dependencies: BulkActionsDependencies):
 
     async create(actor, request, idempotencyKey) {
       const workspaceId = requireWorkspaceId(actor)
-
-      if (idempotencyKey !== undefined) {
-        const earlier = await replayed(actor, idempotencyKey)
-        if (earlier !== undefined) return earlier
-      }
-
+      // Checked before a replay too, so a replay never answers where a fresh create is refused.
       const { target, action } = await resolveRunnable(
         registry,
         entitlements,
@@ -213,6 +232,11 @@ export function createBulkActionsService(dependencies: BulkActionsDependencies):
         request.target_type,
         request.action,
       )
+
+      if (idempotencyKey !== undefined) {
+        const earlier = await replayed(actor, idempotencyKey)
+        if (earlier !== undefined) return earlier
+      }
 
       await action.check(actor, request.target_type, request.params)
       const selection = await resolveSelection(actor, target, request.selection)

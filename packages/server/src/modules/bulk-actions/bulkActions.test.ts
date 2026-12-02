@@ -160,14 +160,35 @@ describe.skipIf(connectionString === undefined)('bulk actions', () => {
     return readRecord(await response.json())
   }
 
-  async function workspaceKey(scopes?: readonly string[]): Promise<string> {
+  async function mintKey(
+    kind: 'workspace' | 'personal',
+    scopes?: readonly string[],
+  ): Promise<{ readonly id: string; readonly secret: string }> {
     const minted = await client.send('POST', '/v1/api-keys', {
       cookie: acme.cookie,
-      body: { name: 'bulk', kind: 'workspace', ...(scopes === undefined ? {} : { scopes }) },
+      body: { name: 'bulk', kind, ...(scopes === undefined ? {} : { scopes }) },
     })
     expect(minted.status).toBe(201)
+    const body = await minted.json()
 
-    return readString(await minted.json(), 'secret')
+    return { id: readString(body, 'id'), secret: readString(body, 'secret') }
+  }
+
+  async function workspaceKey(scopes?: readonly string[]): Promise<string> {
+    return (await mintKey('workspace', scopes)).secret
+  }
+
+  function sendWithKey(
+    body: Record<string, unknown>,
+    idempotencyKey: string,
+    auth: { readonly cookie?: string; readonly bearer?: string },
+  ): Promise<Response> {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json', 'Idempotency-Key': idempotencyKey }
+
+    if (auth.cookie !== undefined) headers.Cookie = auth.cookie
+    if (auth.bearer !== undefined) headers.Authorization = `Bearer ${auth.bearer}`
+
+    return Promise.resolve(harness.app.request('/v1/bulk-actions', { method: 'POST', headers, body: JSON.stringify(body) }))
   }
 
   /** Invites a plain member, accepts as a fresh account, and answers the cookie. */
@@ -521,6 +542,32 @@ describe.skipIf(connectionString === undefined)('bulk actions', () => {
     })
   })
 
+  describe('the caller, checked each batch', () => {
+    it('fails the job at the next batch once its API key is deleted', async () => {
+      const ids = await createPeople(BATCH_SIZE + 20)
+      const key = await mintKey('workspace', ['bulk_actions:read', 'people:write'])
+      const started = await post({ target_type: 'person', action: 'test.touch', selection: { ids } }, { bearer: key.secret })
+      expect(started.status).toBe(202)
+      const id = readString(await started.json(), 'id')
+
+      touchHooks.onCall = async (count) => {
+        if (count !== 1) return
+
+        const deleted = await client.send('DELETE', `/v1/api-keys/${key.id}`, { cookie: acme.cookie })
+        expect(deleted.status).toBe(204)
+      }
+
+      await harness.runQueuedJobs()
+      const done = await readJob(id)
+
+      expect(done.status).toBe('failed')
+      expect(done.failure_reason).toBe('The API key that started this job was deleted')
+      expect(done.processed_count).toBe(BATCH_SIZE)
+      expect(done.succeeded_count).toBe(BATCH_SIZE)
+      expect(touchHooks.calls.size).toBe(BATCH_SIZE)
+    })
+  })
+
   describe('cancelling', () => {
     it('ends a queued job at once, so the worker runs nothing', async () => {
       const ada = await createPerson('Ada')
@@ -609,6 +656,30 @@ describe.skipIf(connectionString === undefined)('bulk actions', () => {
       const second = readRecord(await (await send()).json())
 
       expect(second.id).toBe(first.id)
+      expect(takeBulkJobs()).toHaveLength(1)
+    })
+
+    it('does not answer a replay from a narrower key of the same person with a job it may not read', async () => {
+      const ada = await createPerson('Ada')
+      const company = await client.send('POST', '/v1/companies', { body: { name: 'Acme' }, cookie: acme.cookie })
+      const companyId = readString(await company.json(), 'id')
+      const personBody = { target_type: 'person', action: 'core.add_tags', params: { tags: ['x'] }, selection: { ids: [ada] } }
+      const companyBody = { target_type: 'company', action: 'core.add_tags', params: { tags: ['x'] }, selection: { ids: [companyId] } }
+
+      const first = await sendWithKey(personBody, 'shared-key', { cookie: acme.cookie })
+      expect(first.status).toBe(202)
+      const firstId = readString(await first.json(), 'id')
+
+      const narrow = (await mintKey('personal', ['bulk_actions:read', 'companies:write'])).secret
+
+      // The same request: a fresh create is refused, so the replay is too.
+      const same = await sendWithKey(personBody, 'shared-key', { bearer: narrow })
+      expect(same.status).toBe(403)
+
+      // A request this key may run, on a key that names a job it may not read.
+      const other = await sendWithKey(companyBody, 'shared-key', { bearer: narrow })
+      expect(other.status).toBe(409)
+      expect(JSON.stringify(await other.json())).not.toContain(firstId)
       expect(takeBulkJobs()).toHaveLength(1)
     })
 

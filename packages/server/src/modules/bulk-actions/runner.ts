@@ -266,6 +266,14 @@ export async function runBulkJob(
       return
     }
 
+    // Checked again before every batch, so a key deleted, a member removed or
+    // a scope taken away stops a long job at the next batch. Done records stay done.
+    const allowed = await prepare(dependencies, current)
+    if (typeof allowed === 'string') {
+      await endJob(dependencies, current, 'failed', allowed)
+      return
+    }
+
     const from = progress.processedCount - unknownCount
     const ids = await repository.readRecordIds(dependencies.db, job.workspaceId, job.id, from, BATCH_SIZE)
 
@@ -273,7 +281,7 @@ export async function runBulkJob(
       throw new Error(`bulk job ${job.id} has no record at position ${String(from)} of ${String(job.recordCount)}`)
     }
 
-    progress = await runBatch(job, prepared, ids, progress)
+    progress = await runBatch(job, allowed, ids, progress)
     await repository.saveProgress(dependencies.db, job.workspaceId, job.id, progress)
   }
 
