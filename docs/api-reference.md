@@ -51,6 +51,7 @@ Every endpoint here has integration tests against a real Postgres.
 | Public forms | `POST /v1/public/workspaces/:workspace_id/forms/:slug/submit` and `GET /v1/public/workspaces/:workspace_id/forms/:form_id/embed`. No credentials, any origin |
 | Export | `GET /v1/export/{object}.csv` for `people`, `companies`, `positions`, `deals`, `opportunities`, `enquiries`, `partnerships`, `raises` and `custom_fields`, and `GET /v1/export/templates/{object}.csv` |
 | Import | `POST /v1/import/jobs` (multipart; `object` is one of the nine export objects), `GET /v1/import/jobs/:id`, `POST /v1/import/jobs/:id/commit`, `DELETE /v1/import/jobs/:id` |
+| Bulk actions | `GET /v1/bulk-actions/catalog?target_type=`, `POST /v1/bulk-actions/preview`, `POST /v1/bulk-actions` (answers `202`), `GET /v1/bulk-actions` (filter `?status=`), `GET /v1/bulk-actions/:id`, `POST /v1/bulk-actions/:id/cancel`. One action over up to 10,000 records of one type, as a background job |
 | Sample data | `POST /v1/workspaces/:id/sample-data`. Admin only, one transaction. Adds the fixture next to existing records. `409` when a sample email or domain is already present |
 | Public config | `GET /v1/public/config` — `{ runtime_mode, site_name, signups_enabled, regions }`, no credentials. Feeds the named banner a non-production install shows (`KELPIE_SITE_NAME`), whether sign-up is open, and the region list a multi-region assembly advertises on signed-out pages. `regions` is `[]` when the assembly did not declare any |
 | Agent tasks | `GET /v1/agent-tasks?target_type=`, `POST /v1/agent-tasks/:task_id/resolve` and `/run`. Runs at `GET /v1/agent-runs[/:id]`, filters `?agent_id=` and `?status=`. Registered agents: `GET`, `POST /v1/agents`, `GET`, `PATCH`, `DELETE /v1/agents/:id` — writes admin only, reads any member |
@@ -100,6 +101,75 @@ A deal's stage resolves against this workspace's own pipeline — its slug, then
 **An export does not write a cell that a spreadsheet would run as a formula.** A cell of an export or a template gets one apostrophe in front when it starts with `=`, `+`, `-`, `@`, a tab or a carriage return. Apostrophes before that character count as part of the start, so `'=x` is written `''=x`. A cell that starts with `+` or `-` and then has only digits, spaces, `.`, `(`, `)` and `-` stays as it is, so a phone number and a negative number do not change. An import removes one apostrophe from a data cell that starts with one or more apostrophes and then one of those characters. It does this before it trims the cell, so the apostrophe must be the first character. Header cells are not changed. `export_csv` returns the same text. A client that parses an export removes the apostrophe by the same rule. See [Cells that look like formulas](guides/import-and-export.md#cells-that-look-like-formulas).
 
 **Over 500 rows a job runs in the background and the request answers `202`.** There is no durable queue: the work is a detached promise in the same process, the same way the event bus publishes. A crash mid-pass therefore strands a job in `validating` or `committing` with nothing to move it on, and the remedy is to upload the file again — which is safe, because a commit is idempotent. A real queue is the module system's job, not core's.
+
+**A bulk action is one action over many records of one type, run as a job.** `POST /v1/bulk-actions` takes `{ target_type, action, params, selection }` and answers `202` with the job. The job works through the records in the background. Each record is one call to the service its own `PATCH` or `DELETE` uses, in a transaction of its own. So each record gets the same checks, activity and event as a single change, and one failure undoes nothing else.
+
+`target_type` is one of `person`, `company`, `deal`, `enquiry`, `opportunity`, `partnership`, `raise`, `event`, `attendance`, `candidate`, `decision` and `plan_item`. Positions and roles have no bulk actions. `params` is an object. Its shape depends on the action, and it defaults to `{}`.
+
+`selection` takes one of two forms:
+
+- `{ "ids": ["per_1", "per_2"] }` names the records, 1 to 10,000 ids. A repeated id counts once. An id that names no record of that type in the workspace is counted as skipped when the job is created.
+- `{ "filter": { … }, "except_ids": [ … ] }` selects every record that the type's list `GET` answers for that filter, less the exceptions. The filter takes the list's own keys as JSON. A key that repeats on the query line is an array here: `{ "q": "acme", "stage_id": ["stg_1", "stg_2"] }`. `cursor`, `limit` and `sort` shape a page, not a set, so they answer `422`, and so does a key the type's list does not take.
+
+A job holds at most 10,000 records. A selection over the limit, or one that selects nothing, answers `422`. `POST /v1/bulk-actions/preview` takes the same body and answers `{ count, over_limit }` without running anything. `count` stops at 10,001.
+
+`GET /v1/bulk-actions/catalog?target_type=` answers `{ data, next_cursor: null }`. Each entry is `{ key, label, target_types, params_schema, destructive }`, and `params_schema` is the JSON Schema of the action's params. The catalog lists only the actions this caller may run on that type: the module is on, and the caller has the role and the scopes. `target_type` is required.
+
+A job is `{ id, target_type, action, params, status, total_count, processed_count, succeeded_count, skipped_count, failed_count, failures, failure_reason, created_by_id, created_at, started_at, finished_at }`. The ids have the prefix `bjob_`. The record ids stay on the server. `status` is `queued` until a worker starts it, then `running`, then one of four final statuses:
+
+| Status | Meaning |
+| --- | --- |
+| `completed` | Every record succeeded or was skipped |
+| `completed_with_errors` | At least one record failed. The others ran |
+| `failed` | The job itself stopped. `failure_reason` says why. Records already done stay done |
+| `cancelled` | A member cancelled it. Records already done stay done |
+
+Each record ends in one of three results. **Succeeded:** the action changed it. **Skipped:** the record already held what the action asks for, or it no longer exists. **Failed:** the service refused the change, with the code and message a single change would get. `failures` lists the failed records as `{ record_id, record_name, code, message }`, the first 500 of them. `failed_count` counts them all. `record_name` is `null` for a type without a short name.
+
+Every action is safe to run twice. A record already changed is skipped, so a job that restarts after a crash or a deploy changes nothing twice. A retried batch can move a record from `succeeded` to `skipped` in the counts.
+
+The worker runs one job per workspace at a time, in batches of 100. Before each batch it reads the cancel flag and checks the caller again. A deleted API key, a revoked grant, an ended session, a removed member, a lost scope or a module switched off ends the job `failed` at the next batch. `POST /v1/bulk-actions/:id/cancel` ends a queued job at once. A running job stops before its next batch, and the answer shows it still `running`. Cancelling a job that has ended answers `409`. A job whose run fails three times ends `failed`.
+
+**A bulk action needs two scopes.** Every route and tool needs `bulk_actions:read`, which `read:objects` and `read:all` include. Running an action also needs the scope a single change needs on that type: `people:write` to set a field on people, `people:delete` to delete them. The list actions also need `lists:write`. The scopes are checked when the job is created and again before each batch.
+
+A job can be read by the person or key that created it, and by workspace admins. A person reads their jobs from any of their credentials. Either way, the caller must hold `{resource}:read` for the job's type. Any other job answers `404`. `GET /v1/bulk-actions` lists the jobs this caller may read, newest first. A job that ended more than 30 days ago is deleted.
+
+`Idempotency-Key` works on `POST /v1/bulk-actions` and on the `bulk_actions_run` tool as `idempotency_key`, for 24 hours. A repeat answers with the job the first request created and starts nothing. A key belongs to the person, so a narrower credential of the same person can send it. A repeat is answered only when the caller could read that job and could create it now. Otherwise it answers `409`.
+
+The refusals, before any record is read:
+
+| Status | When |
+| --- | --- |
+| `403` | A missing scope or role, a caller the action does not allow, or a module switched off (`entitlement_required`) |
+| `404` | An unknown action, an action the type does not offer, or a list, stage or member in `params` that is not in the workspace |
+| `409` | An `Idempotency-Key` that names a job this caller may not have, or a cancel of an ended job |
+| `422` | A bad body, bad `params`, a bad filter, an empty selection, a selection over 10,000, a stage of another pipeline, or a list of another type |
+
+The actions, with their params:
+
+| Key | Types | Params |
+| --- | --- | --- |
+| `core.delete` | Every type | none. Needs the type's delete scope |
+| `core.add_to_list`, `core.remove_from_list` | Every type but `decision` and `plan_item` | `{ list_id }`. The list must hold that type. Needs `lists:write` too |
+| `core.add_tags`, `core.remove_tags` | `person`, `company`, `deal`, `enquiry`, `opportunity`, `partnership`, `raise`, `event` | `{ tags }`, 1 to 100 tags. A record holds at most 100 |
+| `core.set_owner` | `deal`, `enquiry`, `opportunity`, `partnership`, `raise`, `event` | `{ owner_id }`, a member id or `null` |
+| `people.set_relationship`, `people.set_influence`, `people.set_preferred_channel`, `people.set_do_not_contact` | `person` | `{ relationship }`, `{ influence }`, `{ preferred_channel }`, `{ do_not_contact }` |
+| `companies.set_stage`, `companies.set_account_type`, `companies.set_icp_fit`, `companies.set_industry` | `company` | `{ stage }`, `{ account_type }`, `{ icp_fit }`, `{ industry }` (`null` clears it) |
+| `deals.move_stage`, `enquiries.move_stage`, `opportunities.move_stage`, `partnerships.move_stage`, `raises.move_stage` | Each its own type | `{ stage_id }`, a stage of that type's pipeline, closed stages included |
+| `deals.set_expected_close`, `opportunities.set_expected_close`, `raises.set_expected_close` | Each its own type | `{ expected_close }`, a date or `null` |
+| `opportunities.set_kind` | `opportunity` | `{ kind }` |
+| `partnerships.set_next_touchpoint` | `partnership` | `{ next_touchpoint }`, a date or `null` |
+| `raises.mark_passed` | `raise` | `{ pass_reason }`, required. Moves the raise to the stage with the slug `passed` |
+| `enquiries.close` | `enquiry` | none. Moves the enquiry to the first closed stage, where a conversion puts it |
+| `events.set_status` | `event` | `{ status }` |
+| `events.set_rsvp` | `attendance` | `{ status }` |
+| `hiring.set_status`, `hiring.set_interview_stage` | `candidate` | `{ status }`, `{ interview_stage }`. A stage on a candidate who is not in process fails that record |
+| `decisions.confirm` | `decision` | none. A signed-in member only, never a key or a token |
+| `plans.mark_done`, `plans.reassign`, `plans.reschedule` | `plan_item` | none, `{ owner_id }` (a member id or `null`), `{ date }` |
+
+The enum params take the same values as the field on the record's own `PATCH`. A module outside core can add its own actions, so read the catalog rather than this table.
+
+`decisions.confirm` confirms the text the member chose. A decision edited after the job was created fails with `409 conflict` and stays a proposal. The member reviews it and confirms it on its own.
 
 **Webhooks are the event bus reaching outside the process.** Registering one mints a signing secret, answers with it once, and never returns it again. Every delivery is a `POST` carrying `Kelpie-Signature: sha256=…`, an HMAC-SHA256 of the exact request body under that secret, plus `Kelpie-Event` to route on and `Kelpie-Delivery` for logs. The signature covers the body only, not the headers. The body holds the delivery `id` and `created_at`, so a receiver dedupes on the `id` in the body, refuses a `created_at` more than 5 minutes old or more than 1 minute in the future, and compares signatures in constant time ([Verifying a signature](agents/api-and-webhooks.md#verifying-a-signature)). Delivery is at-least-once, through the `webhooks.deliver` job queue in Postgres, so a restart does not lose a delivery. A retry has the same `id`, with a new `created_at` and signature, so a receiver can recognise one.
 
@@ -183,7 +253,7 @@ The emailed invitation lands on `/join?token=…`, which accepts as the signed-i
 
 - **Two UI slots with no render site.** `record.sidebar.<objectType>` and `dashboard.cards` are registered, typed, and collision-checked, and no core page renders either yet. Record tabs render on the main record types including Event; `role` and `candidate` are in the type list without a render site. A candidate is also a target with no detail page, so a candidate row in Decisions or Planning shows a type label rather than a link, and a decision, note or plan item on a candidate links nowhere.
 - **Role enforcement outside workspace administration.** Administration is gated at `admin`, and API keys already were. Every CRM resource is open to any member, which is what the specs describe; no document defines a read-only role. Narrowing that is a product decision, not a missing check.
-- **MCP tools for agent tasks.** `run_agent_task` is deferred (not required for v0), so the resolve, run, runs and agents endpoints have no tools and the count stays at 121. An agent that wants a context pack can still be handed one: Copy the prompt, or POST resolve over REST with its key.
+- **MCP tools for agent tasks.** `run_agent_task` is deferred (not required for v0), so the resolve, run, runs and agents endpoints have no tools. An agent that wants a context pack can still be handed one: Copy the prompt, or POST resolve over REST with its key.
 - **An agent reporting a run's outcome.** A run's lifecycle is the dispatch — `queued`, `running`, then `succeeded` or `failed` with the reason. No spec defines a callback for the agent to say it finished the work, so nothing pretends to know; the work itself lands on the records through the ordinary API.
 - **Notification email.** The Preferences page stores a weekly digest, mention and product-update choice per account, and nothing sends any of them: email sending is a v0 non-goal, and the email port serves invites, password resets and verification only. The page says so on screen rather than leaving a reader to infer a capability from a toggle.
 - **Locale loose ends.** Dates now format in the stored timezone (account preference, then workspace, then UTC) with the browser's locale. Still fixed: money formats under a hardcoded `en-US` locale, and the Team page renders dates in the browser's zone rather than the workspace's. Timezone pickers (Person, Event, workspace settings, account preferences) search the full IANA set.

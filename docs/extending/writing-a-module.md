@@ -96,6 +96,69 @@ Routes from `publicRoutes` take no credentials and need no declaration. MCP tool
 
 A module can register its own agent for the Run menu. Write a row to `agent_registrations` with `managed_by` set to the module's id, and call `context.agentDispatch.provide(dispatcher)` in `register`. Core then hands each run for that row to your dispatcher in-process, with the same payload it would POST to an HTTP agent, and records the outcome you return (`{ delivered, status, reason }`) on the run. Queue the work and return quickly, as an HTTP receiver would. Core refuses `PATCH` and `DELETE` on a managed row, and the MCP tab on Admin → AI links to its `settings_path`. The `ai` module is the example.
 
+## Bulk actions
+
+`context.bulkActions` lets a module act on many records at once. Core runs the job, the selection, the limits, the scopes and the progress. Your module says which records it owns and what an action does to one record. Every action shows up in the catalog, on the list pages and in the `bulk_actions_*` tools with no more work.
+
+**A target** is a record type your module owns. Each type has one target in the assembly, and a second one fails boot. Core's modules register every core type, so a module outside core registers actions, not targets.
+
+```ts
+context.bulkActions.target({
+  targetType: 'person',
+  resource: 'people',
+  filter: z.strictObject({ q: z.string().optional() }),
+  // Your own list, paged until `limit` ids.
+  listIds: (actor, filter, limit) => listIdsMatching(actor, filter, limit),
+  // The ids that are records in the actor's workspace.
+  existingIds: (actor, ids) => findExistingIds(actor, ids),
+  // Optional: a name per id, for the failure list.
+  recordNames: (actor, ids) => findNames(actor, ids),
+  capabilities: { remove: (actor, id) => service.remove(actor, id) },
+})
+```
+
+- `resource` names the scopes that guard the type: `people:write` and `people:delete`.
+- `filter` takes the same keys as the type's list `GET`. Make it strict, so an unknown key is a `422`.
+- `listIds` reads through your own list, so a filter selects what the list page shows.
+- `capabilities` offers `remove`, `tags` and `owner`. Core's `core.delete`, tag and owner actions apply to a type that offers them.
+
+**An action** has a key named `<module>.<action>`, in lowercase. A second action with one key fails boot.
+
+```ts
+context.bulkActions.action({
+  key: 'crm-sync.push',
+  label: 'Push to the ERP',
+  targetTypes: ['company'],
+  params: z.strictObject({ ledger: z.enum(['sales', 'purchases']) }),
+  scope: 'write',
+  destructive: false,
+  check: async (actor, targetType, params) => {
+    // Once, before the job is accepted. Throw an AppError for a bad param.
+  },
+  run: async (actor, targetType, recordId, params, context) => {
+    if (await erp.has(recordId, params.ledger)) return { result: 'skipped', reason: 'already_pushed' }
+
+    await erp.push(recordId, params.ledger)
+    return { result: 'succeeded' }
+  },
+})
+```
+
+- `params` is a Zod schema. The catalog shows it as JSON Schema, and the UI draws its form from it. Reuse the enums from `@kelpie/schemas` and the fields of your own update body.
+- `scope` is `'write'` or `'delete'` on the target's resource. `extraScopes` adds more, as `lists:write` for the list actions. `role` sets the lowest workspace role, `member` by default.
+- `refuses(actor)` states a rule that role and scopes cannot. It answers why the caller may not run the action, or `null`. Core's `decisions.confirm` uses it to allow a signed-in member only. The catalog hides the action from that caller, and a create or a running job refuses it.
+- `appliesTo(target)` narrows `targetTypes` by what a target offers, such as a capability.
+
+**The `run` contract.** `run` changes one record through your service, so the rules, the activity and the event are those of a single change. Do not decide on your own whether the caller may act: the service does. It answers one of two results, or it throws.
+
+- `{ result: 'succeeded' }` when it changed the record.
+- `{ result: 'skipped', reason }` when the record already holds what the params ask for, or it is gone.
+- Throw an `AppError` when the service refuses. The job counts the record as failed and keeps the code and the message. Any other error is a fault in the job: the batch is not saved, and the queue runs the job again.
+
+`run` must be safe to run twice. The worker saves progress every 100 records. A job that restarts runs the batch it was in again. So check the record first, and answer `skipped` when it already holds the value.
+
+The fifth argument is a `BulkRunContext`. `context.jobCreatedAt` is when the caller chose the records. An action that must not change a record edited since then compares with it. `decisions.confirm` does this, so it never confirms text the member did not see.
+
 ## Events
 
 Modules publish and subscribe on a typed, in-process event bus. Your module declares its own event catalog (a Zod schema per event name, names shaped `<module>.<object>.<verb>`), and emits happen after the transaction commits. Handlers run async and must be idempotent — delivery is at-least-once with no durable queue.

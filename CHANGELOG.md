@@ -12,6 +12,29 @@ While the major version is `0`, a minor bump may break the API.
 
 ### Added
 
+- **Bulk actions.** `@kelpie/server`, `@kelpie/schemas` and `@kelpie/ui`. One
+  action over up to 10,000 records of one type, run as a background job. The
+  routes are under `/v1/bulk-actions`: the catalog, a preview, create
+  (`202`, with `Idempotency-Key`), list, get and cancel. Six MCP tools mirror
+  them (`bulk_actions_catalog`, `_preview`, `_run`, `_get`, `_list`, `_cancel`).
+  A selection is ids, or a list filter with exceptions. Each record goes
+  through its own module's service in a transaction of its own. A job keeps
+  its first 500 failures, saves progress every 100 records, resumes after a
+  restart without changing a record twice, and checks the caller again before
+  each batch. A finished job is deleted after 30 days. Core ships delete, add
+  to and remove from a list, add and remove tags, and set owner, plus actions
+  for each record type: set a field, move a pipeline stage, close an enquiry,
+  mark a raise passed, confirm decisions (a signed-in member only) and update
+  plan items. The new scope `bulk_actions:read` guards every route and tool,
+  and `read:objects` and `read:all` include it. A job also needs the write or
+  delete scope a single change needs on that type. Modules add targets and
+  actions through the new `context.bulkActions` API; its types
+  (`BulkActionRegistry`, `BulkActionDefinition`, `BulkRunContext` and others)
+  are exported from `@kelpie/server`. Migration `0071_bulk_jobs` adds the
+  `bulk_jobs` table. In the UI, the People, Companies, Deals, Enquiries,
+  Opportunities, Partnerships, Raises, Events and Decisions lists get row
+  selection, select all that match, an Actions menu from the catalog, a
+  confirmation with the count, and the job's progress and failed records.
 - **A user-menu slot.** `@kelpie/ui`. `context.userMenuItem(item)` adds a row
   to the avatar menu at the top right, above Sign out. An item is a `render`
   function, so it can render `null` when it has nothing to offer, and it leaves
