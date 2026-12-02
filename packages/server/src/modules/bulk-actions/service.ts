@@ -124,16 +124,20 @@ export function createBulkActionsService(dependencies: BulkActionsDependencies):
    * person on a narrower key or grant can send it. A replay is answered only
    * when this caller could read the job and could create it now.
    *
+   * Pass the transaction when one is open: inside `lockJobCreates`, a read on
+   * a second pooled connection could wait on the pool while this one holds
+   * the lock that the other creates wait on.
+   *
    * @throws AppError 409 when the key names a job this caller may not have.
    */
-  async function replayed(actor: Actor, key: string): Promise<BulkJobRecord | undefined> {
+  async function replayed(actor: Actor, key: string, db: Queryable = dependencies.db): Promise<BulkJobRecord | undefined> {
     const workspaceId = requireWorkspaceId(actor)
-    const earlier = await repository.findJobByIdempotencyKey(dependencies.db, workspaceId, requesterKey(actor), key)
+    const earlier = await repository.findJobByIdempotencyKey(db, workspaceId, requesterKey(actor), key)
 
     if (earlier === undefined) return undefined
 
     if (dependencies.now().getTime() - earlier.createdAt.getTime() >= BULK_IDEMPOTENCY_WINDOW_MS) {
-      await repository.clearIdempotencyKey(dependencies.db, workspaceId, earlier.id)
+      await repository.clearIdempotencyKey(db, workspaceId, earlier.id)
       return undefined
     }
 
@@ -190,8 +194,16 @@ export function createBulkActionsService(dependencies: BulkActionsDependencies):
 
     return dependencies.transaction(
       async ({ tx, jobs }) => {
-        // Taken first, so the count below and the insert are one step per workspace.
+        // Taken first, so the reads below and the insert are one step per workspace.
         await repository.lockJobCreates(tx, workspaceId)
+
+        // A create with this key may have committed while this one waited on
+        // the lock. Its job is the answer, even when it filled the last place.
+        if (idempotencyKey !== undefined) {
+          const earlier = await replayed(actor, idempotencyKey, tx)
+          if (earlier !== undefined) return earlier
+        }
+
         await requireJobRoom(tx, actor, workspaceId)
 
         const job = await repository.insertJob(tx, {
@@ -252,8 +264,9 @@ export function createBulkActionsService(dependencies: BulkActionsDependencies):
   }
 
   /**
-   * Called once early, so a full requester is refused before the selection is
-   * read, and again under `lockJobCreates` in the insert's transaction. Only
+   * Called once early for a create without an `Idempotency-Key`, so a full
+   * requester is refused before the selection is read, and again under
+   * `lockJobCreates` in the insert's transaction. Only
    * the locked count holds against concurrent creates.
    *
    * @throws AppError 409 when the requester already has the most active jobs allowed.
@@ -315,7 +328,9 @@ export function createBulkActionsService(dependencies: BulkActionsDependencies):
         if (earlier !== undefined) return earlier
       }
 
-      await requireJobRoom(dependencies.db, actor, workspaceId)
+      // Only without a key: a same-key create may commit the last place
+      // between the replay above and this count. The locked check replays it.
+      if (idempotencyKey === undefined) await requireJobRoom(dependencies.db, actor, workspaceId)
       await action.check(actor, request.target_type, request.params)
       const selection = await resolveSelection(actor, target, request.selection)
       requireRunnableSize(selection)

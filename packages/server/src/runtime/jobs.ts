@@ -213,6 +213,9 @@ export function createJobsRuntime(options: JobsRuntimeOptions): JobsRuntime {
   // The pass in flight, if any. `stop()` awaits it so the pool never closes
   // under a running statement, and the timer skips a tick while it is set.
   let supervising: Promise<void> | undefined
+  // Fired by `stop()` before it waits for the handlers in flight. Replaced
+  // after a stop, so a runtime started again hands out a fresh one.
+  let shuttingDown = new AbortController()
 
   function requireBoss(): PgBoss {
     if (boss === undefined) {
@@ -396,6 +399,7 @@ export function createJobsRuntime(options: JobsRuntimeOptions): JobsRuntime {
             data: parsed.data,
             log: jobLogger,
             signal: job.signal,
+            shutdown: shuttingDown.signal,
             // pg-boss counts a retry when it fetches the job for it: the first
             // run has `retryCount` 0. When the handler fails, pg-boss retries
             // only while `retryCount < retryLimit`.
@@ -503,6 +507,9 @@ export function createJobsRuntime(options: JobsRuntimeOptions): JobsRuntime {
     }
     await supervising
 
+    // Before `offWork` waits for the handlers, so a long one stops at its next safe point.
+    shuttingDown.abort()
+
     for (const name of workersStarted) {
       try {
         await instance.offWork(name, { wait: true })
@@ -518,6 +525,7 @@ export function createJobsRuntime(options: JobsRuntimeOptions): JobsRuntime {
     await instance.stop({ graceful: true, close: true, timeout: 30_000 })
     boss = undefined
     queuesCreated.clear()
+    shuttingDown = new AbortController()
   }
 
   return {

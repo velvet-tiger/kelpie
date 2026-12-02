@@ -325,6 +325,7 @@ describe.skipIf(connectionString === undefined)('bulk actions', () => {
     data: z.infer<typeof runBulkJobDataSchema>,
     signal: AbortSignal,
     lastAttempt = false,
+    shutdown?: AbortSignal,
   ): Promise<void> {
     const definition = harness.jobs?.definitions.get(RUN_BULK_JOB)
 
@@ -335,6 +336,7 @@ describe.skipIf(connectionString === undefined)('bulk actions', () => {
       data,
       log: createLogger({ level: 'error', transports: [] }),
       signal,
+      ...(shutdown === undefined ? {} : { shutdown }),
       lastAttempt,
       attempt: lastAttempt ? 3 : 1,
     })
@@ -965,6 +967,67 @@ describe.skipIf(connectionString === undefined)('bulk actions', () => {
 
       expect(statuses.filter((status) => status === 202)).toHaveLength(BULK_ACTIVE_JOBS_PER_REQUESTER)
       expect(statuses.filter((status) => status === 409)).toHaveLength(2)
+      expect(takeBulkJobs()).toHaveLength(BULK_ACTIVE_JOBS_PER_REQUESTER)
+    })
+  })
+
+  describe('worker shutdown', () => {
+    it('stops between batches and queues a continuation, even on the last attempt', async () => {
+      const ids = await createPeople(BATCH_SIZE + 20)
+      const job = await start({ target_type: 'person', action: 'test.touch', selection: { ids } })
+      const id = readString(job, 'id')
+      const [data] = takeBulkJobs()
+      if (data === undefined) throw new Error('no bulk job was queued')
+
+      // The worker starts to shut down during the first batch.
+      const shutdown = new AbortController()
+      touchHooks.onCall = (count) => {
+        if (count === 1) shutdown.abort()
+        return Promise.resolve()
+      }
+
+      await runHandler(data, new AbortController().signal, true, shutdown.signal)
+
+      const paused = await readJob(id)
+      expect(paused.status).toBe('running')
+      expect(paused.processed_count).toBe(BATCH_SIZE)
+      expect(paused.failure_reason).toBeNull()
+      expect(touchHooks.calls.size).toBe(BATCH_SIZE)
+
+      const continuation = takeBulkJobs()
+      expect(continuation).toEqual([data])
+
+      touchHooks.onCall = () => Promise.resolve()
+      await runHandler(data, new AbortController().signal)
+
+      const done = await readJob(id)
+      expect(done.status).toBe('completed')
+      expect(done.succeeded_count).toBe(BATCH_SIZE + 20)
+      expect([...touchHooks.calls.values()].every((count) => count === 1)).toBe(true)
+    })
+  })
+
+  describe('idempotency at the cap', () => {
+    // Over REST the Idempotency-Key middleware answers a concurrent repeat
+    // itself, so the race reaches the service through the MCP tool.
+    it('replays the job for a same-key run that waited on the lock', async () => {
+      const ada = await createPerson('Ada')
+      const key = await workspaceKey(['bulk_actions:read', 'people:write'])
+      const body = { target_type: 'person', action: 'core.add_tags', params: { tags: ['x'] }, selection: { ids: [ada] } }
+
+      for (let count = 0; count < BULK_ACTIVE_JOBS_PER_REQUESTER - 1; count += 1) {
+        expect((await callTool(key, 'bulk_actions_run', body)).isError).toBe(false)
+      }
+
+      const args = { ...body, idempotency_key: 'last-place' }
+      const [first, second] = await Promise.all([
+        callTool(key, 'bulk_actions_run', args),
+        callTool(key, 'bulk_actions_run', args),
+      ])
+
+      expect(first.isError).toBe(false)
+      expect(second.isError).toBe(false)
+      expect(second.payload.id).toBe(first.payload.id)
       expect(takeBulkJobs()).toHaveLength(BULK_ACTIVE_JOBS_PER_REQUESTER)
     })
   })

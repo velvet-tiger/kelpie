@@ -792,4 +792,43 @@ describe.skipIf(connectionString === undefined)('jobs runtime (pg-boss)', () => 
 
     expect(handlerFinished).toBe(true)
   })
+
+  it('fires the shutdown signal of a handler in flight when stop() is called', async () => {
+    const runtime = buildRuntime()
+
+    let started: (() => void) | undefined
+    const handlerStarted = new Promise<void>((resolve) => {
+      started = resolve
+    })
+    let stoppedForShutdown = false
+
+    const handle = runtime.registry.define({
+      name: 'jobs.shutdown',
+      schema: z.object({}).strict(),
+      handler: async ({ shutdown }) => {
+        started?.()
+        // Stands in for a long handler that checks between steps.
+        while (shutdown?.aborted !== true) {
+          await new Promise((resolve) => setTimeout(resolve, 20))
+        }
+        stoppedForShutdown = true
+      },
+    })
+
+    await runtime.start()
+    await runtime.startWorking()
+
+    const scope = scopeFor(runtime)
+    await scope(
+      async ({ jobs }) => {
+        await jobs.enqueue(handle, {})
+      },
+      { workspaceId: fixture.workspaceId },
+    )
+
+    await handlerStarted
+    await runtime.stop()
+
+    expect(stoppedForShutdown).toBe(true)
+  })
 })

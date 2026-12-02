@@ -22,7 +22,9 @@ While the major version is `0`, a minor bump may break the API.
   its first 500 failures, saves progress every 100 records, resumes after a
   restart without changing a record twice, and checks the caller again before
   each batch. Approving the same OAuth client again stops its jobs at the next
-  batch. One run may last 2 hours before the queue retries it. A record that is
+  batch. A worker that shuts down stops a job after its current batch and
+  queues it to go on, without spending a retry. One run may last 2 hours
+  before the queue retries it. A record that is
   gone is skipped; a `404` about anything else is a failure. A finished job
   created more than 30 days ago is deleted when a later job is created, up to
   100 at each create. One requester may have 5 jobs queued or running in a
@@ -44,6 +46,10 @@ While the major version is `0`, a minor bump may break the API.
   Opportunities, Partnerships, Raises, Events and Decisions lists get row
   selection, select all that match, an Actions menu from the catalog, a
   confirmation with the count, and the job's progress and failed records.
+- **A shutdown signal for job handlers.** `@kelpie/server`. `JobContext`
+  has an optional `shutdown` signal. It fires when the worker starts to stop,
+  before shutdown waits for the handlers in flight. A long handler can stop at
+  a safe point instead of holding its job until the job expires.
 - **A user-menu slot.** `@kelpie/ui`. `context.userMenuItem(item)` adds a row
   to the avatar menu at the top right, above Sign out. An item is a `render`
   function, so it can render `null` when it has nothing to offer, and it leaves

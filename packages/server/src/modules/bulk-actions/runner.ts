@@ -5,7 +5,7 @@ import { z } from 'zod'
 import type { Actor } from '../../lib/actor.ts'
 import type { Database } from '../../lib/database.ts'
 import { AppError, describeThrown } from '../../lib/errors.ts'
-import type { JobDefinition } from '../../lib/jobs.ts'
+import type { JobDefinition, JobHandle } from '../../lib/jobs.ts'
 import type { BulkAction, BulkActionRegistry, BulkActionTarget } from '../../runtime/bulkActions.ts'
 import type { EntitlementRegistry } from '../../runtime/entitlements.ts'
 import type { TransactionScope } from '../../runtime/transaction.ts'
@@ -32,6 +32,15 @@ import type { StoredBulkFailure } from './schema.ts'
  */
 
 export const RUN_BULK_JOB = 'bulk-actions.run'
+
+/** The handle `define()` answers for this job, for a run to queue its own continuation. */
+const RUN_BULK_JOB_HANDLE: JobHandle<RunBulkJobData> = { name: RUN_BULK_JOB }
+
+/** A signal that never fires, for a run with no shutdown to watch. */
+const NEVER = new AbortController().signal
+
+/** How a run ended: the job is done with, or the worker is shutting down and it must go on later. */
+export type BulkRunOutcome = 'ended' | 'paused'
 
 /** How many records run between two progress saves and two cancel checks. */
 export const BATCH_SIZE = 100
@@ -248,6 +257,8 @@ async function runBatch(
  * Runs a job from where it stopped. Exported so a test can run the handler
  * without a worker.
  *
+ * @returns `paused` when `shutdown` fired: the batches that finished are
+ *   saved and the job is still `running`, for a continuation to pick up.
  * @throws Error when the queue's signal fires, or on a fault that is not a
  *   record failure, after saving the batches that finished. The queue retries.
  */
@@ -255,25 +266,26 @@ export async function runBulkJob(
   dependencies: BulkRunnerDependencies,
   data: RunBulkJobData,
   signal: AbortSignal,
-): Promise<void> {
+  shutdown: AbortSignal = NEVER,
+): Promise<BulkRunOutcome> {
   const job = await repository.findJob(dependencies.db, data.workspaceId, data.jobId)
-  if (job === undefined || isFinal(job.status)) return
+  if (job === undefined || isFinal(job.status)) return 'ended'
 
   if (job.cancelRequestedAt !== null) {
     await endJob(dependencies, job, 'cancelled', null)
-    return
+    return 'ended'
   }
 
   const prepared = await prepare(dependencies, job)
   if (typeof prepared === 'string') {
     await endJob(dependencies, job, 'failed', prepared)
-    return
+    return 'ended'
   }
 
   // Undefined when the job ended since the read above: a cancel of a queued
   // job ends it at once, without a flag for the loop to see.
   const running = await repository.markRunning(dependencies.db, job.workspaceId, job.id, dependencies.now())
-  if (running === undefined) return
+  if (running === undefined) return 'ended'
 
   // The ids that named no record are counted already and are not in `record_ids`.
   const unknownCount = job.totalCount - job.recordCount
@@ -284,11 +296,14 @@ export async function runBulkJob(
       throw new Error(`bulk job ${job.id} stopped at ${String(progress.processedCount)}: the queue ended the run`)
     }
 
+    // Every finished batch is saved, so stopping here loses nothing.
+    if (shutdown.aborted) return 'paused'
+
     const current = await repository.findJob(dependencies.db, job.workspaceId, job.id)
-    if (current === undefined || isFinal(current.status)) return
+    if (current === undefined || isFinal(current.status)) return 'ended'
     if (current.cancelRequestedAt !== null) {
       await endJob(dependencies, current, 'cancelled', null)
-      return
+      return 'ended'
     }
 
     // Checked again before every batch, so a key deleted, a member removed or
@@ -296,7 +311,7 @@ export async function runBulkJob(
     const allowed = await prepare(dependencies, current)
     if (typeof allowed === 'string') {
       await endJob(dependencies, current, 'failed', allowed)
-      return
+      return 'ended'
     }
 
     const from = progress.processedCount - unknownCount
@@ -309,10 +324,27 @@ export async function runBulkJob(
     progress = await runBatch(job, allowed, ids, progress)
 
     // False when the job ended during the batch. Its counts are the ones it ended with.
-    if (!(await repository.saveProgress(dependencies.db, job.workspaceId, job.id, progress))) return
+    if (!(await repository.saveProgress(dependencies.db, job.workspaceId, job.id, progress))) return 'ended'
   }
 
   await endJob(dependencies, job, progress.failedCount > 0 ? 'completed_with_errors' : 'completed', null)
+
+  return 'ended'
+}
+
+/**
+ * Queues a fresh run of a job the worker paused for shutdown. A fresh run,
+ * not a retry, so a deploy never spends the job's retries or reaches the last
+ * attempt that would end it `failed`. Grouped as a create's run is, so the
+ * workspace still runs one bulk job at a time.
+ */
+async function queueContinuation(dependencies: BulkRunnerDependencies, data: RunBulkJobData): Promise<void> {
+  await dependencies.transaction(
+    async ({ jobs }) => {
+      await jobs.enqueue(RUN_BULK_JOB_HANDLE, data, { group: { id: data.workspaceId } })
+    },
+    { workspaceId: data.workspaceId, actor: { kind: 'system' } },
+  )
 }
 
 const ABANDONED = 'The job stopped and its retries ran out'
@@ -337,9 +369,19 @@ export function defineRunBulkJob(dependencies: BulkRunnerDependencies): JobDefin
       groupConcurrency: 1,
       expireInSeconds: RUN_EXPIRY_SECONDS,
     },
-    handler: async ({ data, signal, lastAttempt, log }) => {
+    // A worker that shuts down stops the run between batches and queues a
+    // continuation, so the pg-boss row is released at once. A hard crash, with
+    // no shutdown, still leaves the row active until RUN_EXPIRY_SECONDS, and
+    // the workspace's other bulk jobs wait for it, since the group runs one
+    // job at a time. The retry then resumes at the last saved batch.
+    handler: async ({ data, signal, shutdown, lastAttempt, log }) => {
       try {
-        await runBulkJob(dependencies, data, signal)
+        const outcome = await runBulkJob(dependencies, data, signal, shutdown)
+
+        if (outcome === 'paused') {
+          log.info('bulk job paused for shutdown; a continuation is queued', { jobId: data.jobId })
+          await queueContinuation(dependencies, data)
+        }
       } catch (error: unknown) {
         // Every throw is rethrown. On the last run the job also ends `failed`,
         // keeping its counts, so the reader is not left with a job that says

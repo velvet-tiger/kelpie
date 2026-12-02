@@ -101,6 +101,16 @@ export interface JobContext<Data> {
   /** Fires when pg-boss decides the job has expired. Long-running handlers should honour it. */
   readonly signal: AbortSignal
   /**
+   * Fires when this worker starts to shut down, as on a deploy. Shutdown
+   * waits for every handler in flight, and pg-boss keeps the job active
+   * until the handler ends. A long handler should stop at its next safe
+   * point, so the job does not hold its group until it expires.
+   *
+   * Optional for the reason `lastAttempt` is; a handler reads an absent
+   * value as a signal that never fires.
+   */
+  readonly shutdown?: AbortSignal
+  /**
    * True when this run is the last one: the retries are used, so the queue
    * does not run the job again if the handler throws. False while a retry
    * remains. A handler reads it to record a failure that nothing will clear.
