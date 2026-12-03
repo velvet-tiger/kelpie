@@ -20,7 +20,7 @@ const request: AiCompletionRequest = {
   responseFormat: { name: 'kelpie_proposal', schema: { type: 'object' } },
 }
 
-function anthropicClient(create: (params: unknown) => Promise<unknown>): Anthropic {
+function anthropicClient(create: (params: unknown, requestOptions?: unknown) => Promise<unknown>): Anthropic {
   return { beta: { messages: { create } } } as unknown as Anthropic
 }
 
@@ -80,6 +80,21 @@ describe('createAnthropicPort', () => {
 
     expect(sent[0]).not.toHaveProperty('fallbacks')
     expect(sent[0]).not.toHaveProperty('betas')
+  })
+
+  it('turns off SDK retries so a cut response cannot bill the run twice', async () => {
+    const sentOptions: unknown[] = []
+    const port = createAnthropicPort({
+      apiKey: 'unused',
+      client: anthropicClient((_params, requestOptions) => {
+        sentOptions.push(requestOptions)
+        return Promise.resolve(anthropicMessage({}))
+      }),
+    })
+
+    await port.complete(request)
+
+    expect(sentOptions).toEqual([{ maxRetries: 0 }])
   })
 
   it('strips a code fence around the JSON object', async () => {

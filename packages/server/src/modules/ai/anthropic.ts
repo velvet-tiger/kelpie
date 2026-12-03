@@ -95,14 +95,19 @@ export function createAnthropicPort(options: AnthropicPortOptions): AiProviderPo
 
       for (let attempt = 0; attempt <= MAX_PAUSE_CONTINUATIONS; attempt += 1) {
         try {
-          response = await client.beta.messages.create({
-            model: request.model,
-            max_tokens: request.maxTokens,
-            system: renderSystem(request),
-            messages,
-            ...(tools === undefined ? {} : { tools }),
-            ...(useFallbacks ? { betas: [FALLBACK_BETA], fallbacks: 'default' as const } : {}),
-          })
+          response = await client.beta.messages.create(
+            {
+              model: request.model,
+              max_tokens: request.maxTokens,
+              system: renderSystem(request),
+              messages,
+              ...(tools === undefined ? {} : { tools }),
+              ...(useFallbacks ? { betas: [FALLBACK_BETA], fallbacks: 'default' as const } : {}),
+            },
+            // SDK 1.x resends a POST whose response was cut mid-body. That can
+            // bill the same run twice, so the SDK's own retry is turned off.
+            { maxRetries: 0 },
+          )
         } catch (thrown: unknown) {
           // A resumed turn that throws keeps what the earlier requests used:
           // those were billed.
