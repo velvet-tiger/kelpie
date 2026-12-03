@@ -18,6 +18,7 @@ import { FundraisingPage } from '../pages/FundraisingPage.tsx'
 import { HiringPage } from '../pages/HiringPage.tsx'
 import { ListDetail } from '../pages/ListDetail.tsx'
 import { ListsPage } from '../pages/ListsPage.tsx'
+import { BulkJobDetail, BulkJobsPage } from '../pages/BulkJobsPage.tsx'
 import { NotFoundPage } from '../pages/NotFoundPage.tsx'
 import { EnquiriesPage } from '../pages/EnquiriesPage.tsx'
 import { EnquiryDetail } from '../pages/EnquiryDetail.tsx'
@@ -188,6 +189,8 @@ function AppRoutes(): React.JSX.Element {
           <Route path="lists" element={<ListsPage />} />
           <Route path="lists/:id" element={<ListDetail />} />
           <Route path="planning" element={<PlanningPage />} />
+          <Route path="bulk-jobs" element={<BulkJobsPage />} />
+          <Route path="bulk-jobs/:id" element={<BulkJobDetail />} />
           <Route path="decisions" element={<DecisionsPage />} />
           <Route path="forms" element={<FormsPage />} />
           <Route path="forms/blocked-senders" element={<BlockedSendersPage />} />

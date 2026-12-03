@@ -2,6 +2,7 @@ import type { BulkActionTargetType } from '@kelpie/schemas'
 import { QueryClient } from '@tanstack/react-query'
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import type { JSX } from 'react'
+import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it } from 'vitest'
 
 import { ApiProvider } from '../api/ApiProvider.tsx'
@@ -12,6 +13,7 @@ import { useBulkSelection } from '../lib/bulkSelection.ts'
 import type { BulkFilter } from '../lib/bulkSelection.ts'
 import { setInputValue } from '../testing/inputs.ts'
 import { BulkActions } from './BulkActions.tsx'
+import type { BulkActionPreset } from './BulkActions.tsx'
 import { DataTable } from './DataTable.tsx'
 import type { Column } from './DataTable.tsx'
 
@@ -121,9 +123,10 @@ interface HarnessProps {
   readonly filter: BulkFilter
   readonly sort?: string | undefined
   readonly targetType: BulkActionTargetType
+  readonly presets?: Readonly<Record<string, BulkActionPreset>> | undefined
 }
 
-function Harness({ rows, hasNext, filter, sort, targetType }: HarnessProps): JSX.Element {
+function Harness({ rows, hasNext, filter, sort, targetType, presets }: HarnessProps): JSX.Element {
   const bulk = useBulkSelection({ filter, resetOn: [sort] })
 
   return (
@@ -134,6 +137,7 @@ function Harness({ rows, hasNext, filter, sort, targetType }: HarnessProps): JSX
         pageIds={rows.map((row) => row.id)}
         hasNextPage={hasNext}
         noun={{ one: 'person', many: 'people' }}
+        presets={presets}
       >
         <input aria-label="Filter" />
       </BulkActions>
@@ -175,7 +179,9 @@ function setup(stubs: ClientStubs, initial: Partial<HarnessProps> = {}): Setup {
 
   const view = (): JSX.Element => (
     <ApiProvider client={client} queryClient={queryClient}>
-      <Harness {...props} />
+      <MemoryRouter>
+        <Harness {...props} />
+      </MemoryRouter>
     </ApiProvider>
   )
   const { rerender } = render(view())
@@ -697,5 +703,214 @@ describe('Actions menu keyboard and module actions', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Run on 2 people' }))
 
     expect(await screen.findByText('You already have 5 bulk jobs queued or running')).toBeTruthy()
+  })
+})
+
+const EXPORT = catalogEntry('core.export', 'Export to CSV')
+
+const REMOVE_FROM_LIST = catalogEntry('core.remove_from_list', 'Remove from list', {
+  type: 'object',
+  properties: { list_id: { type: 'string', minLength: 1 } },
+  required: ['list_id'],
+  additionalProperties: false,
+})
+
+const SET_FIELD = catalogEntry('core.set_custom_field', 'Set field', {
+  type: 'object',
+  properties: {
+    field_id: { type: 'string' },
+    value: {
+      anyOf: [
+        { anyOf: [{ type: 'string' }, { type: 'number' }, { type: 'boolean' }, { type: 'array', items: { type: 'string' } }] },
+        { type: 'null' },
+      ],
+    },
+  },
+  required: ['field_id', 'value'],
+  additionalProperties: false,
+})
+
+const REGION_FIELD = {
+  id: 'cfd_region',
+  object_type: 'person',
+  key: 'region',
+  label: 'Region',
+  type: 'text',
+  options: [],
+  description: '',
+  sort_order: 0,
+  created_at: '2026-12-03T00:00:00.000Z',
+  updated_at: '2026-12-03T00:00:00.000Z',
+}
+
+describe('Export these first', () => {
+  it('starts an export of the same selection, then offers its file', async () => {
+    let exportReads = 0
+    const texts: string[] = []
+    const { posts } = setup({
+      list: catalogStub([EXPORT, DELETE]),
+      post: (path, body) => {
+        if (path === '/bulk-actions/preview') return { count: 2, over_limit: false }
+
+        const action = (body as Record<string, unknown>).action
+
+        return wireJob({ id: action === 'core.export' ? 'bjob_export' : 'bjob_1', action })
+      },
+      get: (path) => {
+        if (path !== '/bulk-actions/bjob_export') throw new Error(`Unexpected get ${path}`)
+
+        exportReads += 1
+
+        return exportReads === 1
+          ? wireJob({ id: 'bjob_export', action: 'core.export', status: 'running' })
+          : wireJob({
+              id: 'bjob_export',
+              action: 'core.export',
+              status: 'completed',
+              processed_count: 2,
+              succeeded_count: 2,
+              download_url: '/v1/bulk-actions/bjob_export/download',
+            })
+      },
+      getText: (path) => {
+        texts.push(path)
+
+        return 'id,name\n'
+      },
+    })
+    const createObjectURL = (): string => 'blob:export'
+
+    URL.createObjectURL = createObjectURL
+    URL.revokeObjectURL = (): void => undefined
+
+    fireEvent.click(checkbox(PAGE_BOX))
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Export these first' }))
+
+    await waitFor(() => {
+      expect(posts.some((post) => post.path === '/bulk-actions' && post.body.action === 'core.export')).toBe(true)
+    })
+    expect(posts.find((post) => post.path === '/bulk-actions')?.body).toEqual({
+      target_type: 'person',
+      action: 'core.export',
+      params: {},
+      selection: { ids: ['per_1', 'per_2'] },
+    })
+
+    const download = await screen.findByRole('button', { name: 'Download CSV' }, { timeout: 4000 })
+
+    fireEvent.click(download)
+
+    await waitFor(() => {
+      expect(texts).toEqual(['/bulk-actions/bjob_export/download'])
+    })
+    // The delete is still there to run once the file is saved.
+    expect(screen.getByRole('button', { name: 'Run on 2 people' })).toBeTruthy()
+  })
+
+  it('is not offered when the catalog has no export', async () => {
+    setup({
+      list: catalogStub([DELETE]),
+      post: () => ({ count: 2, over_limit: false }),
+    })
+
+    fireEvent.click(checkbox(PAGE_BOX))
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+
+    expect(await screen.findByText('This cannot be undone.')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Export these first' })).toBeNull()
+  })
+})
+
+describe('Phase 2 forms', () => {
+  it('sets a custom field: a field picker, then that field’s own input', async () => {
+    const { posts } = setup({
+      list: (path) => {
+        if (path === '/bulk-actions/catalog') return { items: [SET_FIELD], nextCursor: null }
+        if (path === '/custom_fields') return { items: [REGION_FIELD], nextCursor: null }
+
+        throw new Error(`Unexpected list ${path}`)
+      },
+      post: () => ({ count: 1, over_limit: false }),
+    })
+
+    fireEvent.click(checkbox('Select Ada'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Set field' }))
+
+    expect(screen.getByText('Choose a field first.')).toBeTruthy()
+
+    const field = screen.getByRole('combobox', { name: 'Field' })
+
+    await screen.findByRole('option', { name: 'Region' })
+    fireEvent.change(field, { target: { value: 'cfd_region' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Add…' }))
+
+    const input = screen.getByRole('textbox')
+
+    fireEvent.change(input, { target: { value: 'APAC' } })
+    fireEvent.blur(input)
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+
+    expect(await screen.findByText('Set Region to APAC for 1 person.')).toBeTruthy()
+    expect(posts.at(-1)?.body).toEqual({
+      target_type: 'person',
+      action: 'core.set_custom_field',
+      params: { field_id: 'cfd_region', value: 'APAC' },
+      selection: { ids: ['per_1'] },
+    })
+  })
+
+  it('runs a preset action without asking for the preset param', async () => {
+    const { posts } = setup(
+      {
+        list: catalogStub([REMOVE_FROM_LIST]),
+        post: () => ({ count: 1, over_limit: false }),
+      },
+      {
+        presets: {
+          'core.remove_from_list': {
+            label: 'Remove from this list',
+            params: { list_id: 'lst_1' },
+            choices: { list_id: 'Investors' },
+          },
+        },
+      },
+    )
+
+    fireEvent.click(checkbox('Select Ada'))
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Remove from this list' }))
+
+    expect(await screen.findByText('Remove 1 person from Investors.')).toBeTruthy()
+    expect(screen.queryByRole('combobox', { name: 'List' })).toBeNull()
+    expect(posts.at(-1)?.body).toEqual({
+      target_type: 'person',
+      action: 'core.remove_from_list',
+      params: { list_id: 'lst_1' },
+      selection: { ids: ['per_1'] },
+    })
+  })
+})
+
+describe('The job progress panel', () => {
+  it('links to the job on the Bulk jobs page', async () => {
+    setup({
+      list: catalogStub([DELETE]),
+      post: (path) => (path === '/bulk-actions/preview' ? { count: 2, over_limit: false } : wireJob()),
+      get: () => wireJob({ status: 'completed', processed_count: 2, succeeded_count: 2 }),
+    })
+
+    fireEvent.click(checkbox(PAGE_BOX))
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Run on 2 people' }))
+
+    const progress = await screen.findByRole('region', { name: 'Delete progress' })
+    const link = within(progress).getByRole('link', { name: 'Open in Bulk jobs' })
+
+    expect(link.getAttribute('href')).toBe('/bulk-jobs/bjob_1')
   })
 })

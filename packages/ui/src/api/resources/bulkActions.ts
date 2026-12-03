@@ -22,6 +22,7 @@ import { useApiClient } from '../context.ts'
 import { toError } from '../errors.ts'
 import { usePagedList } from '../resource.ts'
 import type { MutationResult, RecordListResult, RecordResult } from '../resource.ts'
+import type { CsvDownload } from './importJobs.ts'
 import { asMutationResult } from './mutation.ts'
 
 /**
@@ -218,5 +219,34 @@ export function useRefreshAfterBulkJob(): (targetType: BulkActionTargetType) => 
       }
     },
     [cache],
+  )
+}
+
+/**
+ * The file a finished job made, such as the CSV of an export, fetched
+ * through the API client as `useExportCsv` fetches a whole export: a
+ * failure is an `ApiError` to show beside the button, not an error page.
+ *
+ * The job's `download_url` says a file is there for this reader. The path is
+ * asked relative to the client's `/v1` base. The text read cannot see the
+ * server's `Content-Disposition`, so the name is built the same way here:
+ * an export's object is the type's plural, as its cache name is.
+ */
+export function useDownloadBulkJob(): MutationResult<BulkJob, CsvDownload> {
+  const client = useApiClient()
+
+  return asMutationResult(
+    useMutation({
+      mutationFn: async (job: BulkJob): Promise<CsvDownload> => {
+        if (job.downloadUrl === null) {
+          throw new Error(`Bulk job ${job.id} has no file to download`)
+        }
+
+        return {
+          fileName: `kelpie-${RESOURCE_CACHE_NAMES[job.targetType]}-selection.csv`,
+          csv: await client.getText(`/bulk-actions/${job.id}/download`),
+        }
+      },
+    }),
   )
 }

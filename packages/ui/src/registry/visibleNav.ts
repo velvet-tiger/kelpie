@@ -21,6 +21,7 @@ import { inSlotOrder } from './registry.ts'
 const NAV_ID_TO_MODULE_ID: Readonly<Record<string, string>> = {
   fundraising: 'raises',
   data: 'import-export',
+  'bulk-jobs': 'bulk-actions',
 }
 
 export function useVisibleNavItems(

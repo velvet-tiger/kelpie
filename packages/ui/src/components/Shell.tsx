@@ -48,6 +48,7 @@ const CORE_NAV: readonly NavItem[] = [
   { id: 'partnerships', label: 'Partnerships', to: '/partnerships', order: 375 },
   { id: 'lists', label: 'Lists', to: '/lists', order: 378 },
   { id: 'forms', label: 'Forms', to: '/forms', order: 380 },
+  { id: 'bulk-jobs', label: 'Bulk jobs', to: '/bulk-jobs', order: 385 },
   { id: 'handbook', label: 'Handbook', to: '/handbook', order: 390 },
   { id: 'planning', label: 'Planning', to: '/planning', order: 400 },
   { id: 'decisions', label: 'Decisions', to: '/decisions', order: 500 },
@@ -57,12 +58,12 @@ const CORE_NAV: readonly NavItem[] = [
  * `nav.primary` is one flat slot; the shell renders it as visual
  * groups: an unheaded top section, an unheaded directory pair (People,
  * Companies), a headed "CRM" section for pipeline objects, then a headed
- * "Tools" section for Lists and Forms. Presentation only — it stays here rather
+ * "Tools" section for Lists, Forms and Bulk jobs. Presentation only — it stays here rather
  * than becoming extra slots.
  */
 const TOP_LEVEL_NAV_IDS: ReadonlySet<string> = new Set(['dashboard', 'handbook', 'planning', 'decisions'])
 const DIRECTORY_NAV_IDS: ReadonlySet<string> = new Set(['people', 'companies'])
-const TOOLS_NAV_IDS: ReadonlySet<string> = new Set(['lists', 'forms'])
+const TOOLS_NAV_IDS: ReadonlySet<string> = new Set(['lists', 'forms', 'bulk-jobs'])
 
 const ADMIN_ENTRY_PATH = '/admin/workspace'
 const AI_ENTRY_PATH = '/ai'

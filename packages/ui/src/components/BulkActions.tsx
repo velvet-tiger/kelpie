@@ -1,7 +1,13 @@
 import { BULK_ACTION_MAX_RECORDS } from '@kelpie/schemas'
-import type { BulkActionCatalogEntry, BulkActionTargetType, BulkJob, BulkJobStatus } from '@kelpie/schemas'
+import type {
+  BulkActionCatalogEntry,
+  BulkActionInput,
+  BulkActionTargetType,
+  BulkJob,
+} from '@kelpie/schemas'
 import { useEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
+import { Link } from 'react-router'
 
 import { ApiError } from '../api/client.ts'
 import {
@@ -12,13 +18,16 @@ import {
   useBulkSelectionCount,
   useCancelBulkJob,
   useCreateBulkJob,
+  useDownloadBulkJob,
   useRefreshAfterBulkJob,
 } from '../api/resources/bulkActions.ts'
+import { saveCsv } from '../api/resources/importJobs.ts'
 import type { BulkSelectionController } from '../lib/bulkSelection.ts'
 import { BulkParamFields } from './BulkParamFields.tsx'
 import { initialParamValues, paramFieldsFor, paramsFromValues } from './bulkActionParams.ts'
 import type { ParamField, ParamValues } from './bulkActionParams.ts'
 import { runSummary } from './bulkActionSummary.ts'
+import { STATUS_TEXT } from './bulkJobStatus.ts'
 import { ErrorPanel } from './QueryState.tsx'
 
 /**
@@ -34,6 +43,9 @@ import { ErrorPanel } from './QueryState.tsx'
 /** Over this many records, a destructive action also asks for the count to be typed. */
 export const TYPED_CONFIRM_THRESHOLD = 100
 
+/** The action that exports a selection, offered before a destructive one. */
+const EXPORT_ACTION = 'core.export'
+
 export interface RecordNoun {
   readonly one: string
   readonly many: string
@@ -48,11 +60,53 @@ export interface BulkActionsProps {
   readonly noun: RecordNoun
   /** The page's filter bar, shown while nothing is selected. */
   readonly children?: ReactNode
+  /** Params the page fixes for an action, by action key. */
+  readonly presets?: Readonly<Record<string, BulkActionPreset>> | undefined
+}
+
+/**
+ * An action whose params the page already knows, such as the list a List
+ * page shows for "Remove from this list". Those params are not asked for.
+ */
+export interface BulkActionPreset {
+  /** Replaces the catalog's label in the menu and on the form. */
+  readonly label?: string
+  readonly params: Readonly<Record<string, string>>
+  /** How the confirm step names each preset value, by param name. */
+  readonly choices?: Readonly<Record<string, string>>
 }
 
 interface RenderableAction {
   readonly entry: BulkActionCatalogEntry
+  /** The fields the form asks for: every param the preset does not fix. */
   readonly fields: readonly ParamField[]
+  /** Every param's field, for the confirm sentence. */
+  readonly allFields: readonly ParamField[]
+  readonly preset: BulkActionPreset | undefined
+}
+
+/** The catalog entry as this page offers it, or nothing when its form cannot be drawn. */
+function renderable(
+  entry: BulkActionCatalogEntry,
+  targetType: BulkActionTargetType,
+  preset: BulkActionPreset | undefined,
+): RenderableAction | undefined {
+  const allFields = paramFieldsFor(entry, targetType)
+
+  if (allFields === undefined) {
+    return undefined
+  }
+
+  if (preset === undefined) {
+    return { entry, fields: allFields, allFields, preset }
+  }
+
+  return {
+    entry: { ...entry, label: preset.label ?? entry.label },
+    fields: allFields.filter((field) => !(field.name in preset.params)),
+    allFields,
+    preset,
+  }
 }
 
 interface StartedJob {
@@ -71,16 +125,18 @@ export function BulkActions({
   hasNextPage,
   noun,
   children,
+  presets,
 }: BulkActionsProps): React.JSX.Element {
   const [chosenKey, setChosenKey] = useState<string | undefined>(undefined)
   const [job, setJob] = useState<StartedJob | undefined>(undefined)
   const catalog = useBulkActionCatalog(targetType, selection.hasSelection)
   const actions: readonly RenderableAction[] = catalog.actions.flatMap((entry) => {
-    const fields = paramFieldsFor(entry, targetType)
+    const action = renderable(entry, targetType, presets?.[entry.key])
 
-    return fields === undefined ? [] : [{ entry, fields }]
+    return action === undefined ? [] : [action]
   })
   const chosen = actions.find((action) => action.entry.key === chosenKey)
+  const canExport = actions.some((action) => action.entry.key === EXPORT_ACTION)
 
   // The API has no list totals, so a filter selection is counted by a
   // preview with no action. A refusal (a key without the type's read scope)
@@ -142,6 +198,7 @@ export function BulkActions({
               action={chosen}
               selection={selection}
               noun={noun}
+              canExport={canExport}
               onCancel={() => {
                 setChosenKey(undefined)
               }}
@@ -374,6 +431,7 @@ function BulkActionPanel({
   action,
   selection,
   noun,
+  canExport,
   onCancel,
   onStarted,
 }: {
@@ -381,12 +439,14 @@ function BulkActionPanel({
   readonly action: RenderableAction
   readonly selection: BulkSelectionController
   readonly noun: RecordNoun
+  /** The catalog offers `core.export` on this type to this reader. */
+  readonly canExport: boolean
   readonly onCancel: () => void
   readonly onStarted: (job: BulkJob) => void
 }): React.JSX.Element {
-  const { entry, fields } = action
+  const { entry, fields, allFields, preset } = action
   const [values, setValues] = useState<ParamValues>(() => initialParamValues(fields))
-  const [choices, setChoices] = useState<Readonly<Record<string, string>>>({})
+  const [choices, setChoices] = useState<Readonly<Record<string, string>>>(() => preset?.choices ?? {})
   const headingRef = useRef<HTMLHeadingElement>(null)
 
   // The reader chose this action from the menu, so the focus follows it here.
@@ -396,7 +456,8 @@ function BulkActionPanel({
   const [reviewing, setReviewing] = useState(fields.length === 0)
   const [typed, setTyped] = useState('')
   const create = useCreateBulkJob()
-  const params = paramsFromValues(fields, values)
+  const asked = paramsFromValues(fields, values)
+  const params = asked === undefined ? undefined : { ...preset?.params, ...asked }
   const request =
     reviewing && params !== undefined && selection.selection !== undefined
       ? { targetType, action: entry.key, params, selection: selection.selection }
@@ -503,7 +564,7 @@ function BulkActionPanel({
                   : runSummary({
                       actionKey: entry.key,
                       actionLabel: entry.label,
-                      fields,
+                      fields: allFields,
                       params,
                       choices,
                       records: countOf(preview.preview.count, noun),
@@ -513,6 +574,9 @@ function BulkActionPanel({
           {entry.destructive && count !== undefined && count > 0 && (
             <div className="rounded-md border border-danger/40 bg-danger-soft px-3 py-2 text-[12px] text-danger">
               <p>This cannot be undone.</p>
+              {canExport && request !== undefined && entry.key !== EXPORT_ACTION && (
+                <ExportFirst targetType={targetType} selection={request.selection} />
+              )}
               {needsTypedCount && (
                 <label className="mt-2 block font-medium">
                   Type {count} to confirm
@@ -563,15 +627,6 @@ function BulkActionPanel({
   )
 }
 
-const STATUS_TEXT: Readonly<Record<BulkJobStatus, string>> = {
-  queued: 'Waiting to start',
-  running: 'Running',
-  completed: 'Done',
-  completed_with_errors: 'Done, with some failures',
-  failed: 'Stopped before it finished',
-  cancelled: 'Cancelled',
-}
-
 /**
  * A running job, polled until it ends. On the end, the page's list and what
  * else the job may have changed are read again.
@@ -611,7 +666,14 @@ function BulkJobProgress({
             {STATUS_TEXT[job.status]}
           </span>
         )}
-        <div className="ml-auto flex gap-2">
+        <div className="ml-auto flex items-center gap-2">
+          {job !== undefined && job.downloadUrl !== null && <BulkJobDownload job={job} />}
+          <Link
+            to={`/bulk-jobs/${jobId}`}
+            className="rounded-md px-2 py-1 text-[12px] font-medium text-accent hover:underline"
+          >
+            Open in Bulk jobs
+          </Link>
           {job !== undefined && !ended && (
             <button
               type="button"
@@ -652,7 +714,88 @@ function BulkJobProgress({
   )
 }
 
-function JobCounts({ job }: { readonly job: BulkJob }): React.JSX.Element {
+/**
+ * Before a destructive action: a link that starts an export of the same
+ * selection, then offers its file once the export job has run. The
+ * destructive action stays where it was, so the reader can run it after.
+ */
+function ExportFirst({
+  targetType,
+  selection,
+}: {
+  readonly targetType: BulkActionTargetType
+  readonly selection: BulkActionInput['selection']
+}): React.JSX.Element {
+  const create = useCreateBulkJob()
+  const [jobId, setJobId] = useState<string | undefined>(undefined)
+  const watched = useBulkJob(jobId)
+  const job = watched.record
+
+  if (jobId === undefined) {
+    return (
+      <div className="mt-2 text-ink">
+        <button
+          type="button"
+          disabled={create.isPending}
+          onClick={() => {
+            create
+              .runAsync({ targetType, action: EXPORT_ACTION, params: {}, selection })
+              .then((started) => {
+                setJobId(started.id)
+              })
+              // The failure is shown from `create.error` below.
+              .catch(() => undefined)
+          }}
+          className="font-medium text-accent hover:underline disabled:opacity-50"
+        >
+          {create.isPending ? 'Starting the export…' : 'Export these first'}
+        </button>
+        {create.error !== null && (
+          <div className="mt-1">
+            <BulkError error={create.error} />
+          </div>
+        )}
+      </div>
+    )
+  }
+
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2 text-ink" aria-live="polite">
+      <span>
+        Export: {job === undefined ? 'Starting' : STATUS_TEXT[job.status]}
+      </span>
+      {job !== undefined && job.downloadUrl !== null && <BulkJobDownload job={job} />}
+      {watched.error !== null && <BulkError error={watched.error} />}
+    </div>
+  )
+}
+
+/** The file a finished job made, saved by the browser when asked. */
+export function BulkJobDownload({ job }: { readonly job: BulkJob }): React.JSX.Element {
+  const download = useDownloadBulkJob()
+
+  return (
+    <>
+      <button
+        type="button"
+        disabled={download.isPending}
+        onClick={() => {
+          download
+            .runAsync(job)
+            .then(saveCsv)
+            // The failure is shown from `download.error` below.
+            .catch(() => undefined)
+        }}
+        className="rounded-md border border-border px-2.5 py-1 text-[12px] font-medium text-ink transition hover:border-accent hover:text-accent disabled:opacity-50"
+      >
+        {download.isPending ? 'Downloading…' : 'Download CSV'}
+      </button>
+      {download.error !== null && <BulkError error={download.error} />}
+    </>
+  )
+}
+
+export function JobCounts({ job }: { readonly job: BulkJob }): React.JSX.Element {
   const unlisted = job.failedCount - job.failures.length
 
   return (
@@ -704,7 +847,7 @@ function JobCounts({ job }: { readonly job: BulkJob }): React.JSX.Element {
  * a bulk `403` names the missing scope or role, and a `409` says why the job
  * cannot start or stop.
  */
-function BulkError({ error }: { readonly error: Error }): React.JSX.Element {
+export function BulkError({ error }: { readonly error: Error }): React.JSX.Element {
   if (!(error instanceof ApiError) || error.code === 'service_unreachable') {
     return <ErrorPanel error={error} />
   }
