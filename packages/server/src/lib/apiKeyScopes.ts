@@ -122,6 +122,10 @@ const ROUTE_SCOPE_RULES: readonly RouteScopeRule[] = [
   // which one route rule cannot know: the type and action are in the body.
   { methods: ['GET'], pattern: /^\/v1\/bulk-actions(?:\/[^/]+)?$/u, scope: 'bulk_actions:read' },
   { methods: ['POST'], pattern: /^\/v1\/bulk-actions(?:\/(?:preview|[^/]+\/cancel))?$/u, scope: 'bulk_actions:read' },
+  // A finished job's file. The service also checks what running the action
+  // checks (for an export: the admin role, `import_export:read` and the
+  // record type's read scope), and answers 404 to anyone but the requester.
+  { methods: ['GET'], pattern: /^\/v1\/bulk-actions\/[^/]+\/download$/u, scope: 'bulk_actions:read' },
   { methods: ['GET'], pattern: /^\/v1\/handbook_pages(?:\/[^/]+)?$/u, scope: 'handbook:read' },
   { methods: ['POST', 'PATCH'], pattern: /^\/v1\/handbook_pages(?:\/[^/]+)?$/u, scope: 'handbook:write' },
   { methods: ['DELETE'], pattern: /^\/v1\/handbook_pages(?:\/[^/]+)?$/u, scope: 'handbook:delete' },

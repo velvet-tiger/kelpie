@@ -94,7 +94,9 @@ export function registerBulkActionsTools(mcp: McpToolRegistry, service: BulkActi
     invoke: async (args, actor) => {
       const { idempotency_key: idempotencyKey, ...request } = args
 
-      return jobResponse(await service.create(actor, request, idempotencyKey))
+      const job = await service.create(actor, request, idempotencyKey)
+
+      return jobResponse(job, service.downloadUrl(actor, job))
     },
   })
 
@@ -105,7 +107,11 @@ export function registerBulkActionsTools(mcp: McpToolRegistry, service: BulkActi
       'Mirrors GET /v1/bulk-actions/{id}.',
     scope: 'bulk_actions:read',
     inputSchema: jobArgs,
-    invoke: async (args, actor) => jobResponse(await service.get(actor, args.id)),
+    invoke: async (args, actor) => {
+      const job = await service.get(actor, args.id)
+
+      return jobResponse(job, service.downloadUrl(actor, job))
+    },
   })
 
   mcp.tool({
@@ -116,7 +122,9 @@ export function registerBulkActionsTools(mcp: McpToolRegistry, service: BulkActi
     scope: 'bulk_actions:read',
     inputSchema: listArgs,
     invoke: async (args, actor) =>
-      pageResult(await service.list(actor, { status: args.status }, toListQuery(args)), jobResponse),
+      pageResult(await service.list(actor, { status: args.status }, toListQuery(args)), (job) =>
+        jobResponse(job, service.downloadUrl(actor, job)),
+      ),
   })
 
   mcp.tool({
@@ -127,6 +135,10 @@ export function registerBulkActionsTools(mcp: McpToolRegistry, service: BulkActi
       'Mirrors POST /v1/bulk-actions/{id}/cancel.',
     scope: 'bulk_actions:read',
     inputSchema: jobArgs,
-    invoke: async (args, actor) => jobResponse(await service.cancel(actor, args.id)),
+    invoke: async (args, actor) => {
+      const job = await service.cancel(actor, args.id)
+
+      return jobResponse(job, service.downloadUrl(actor, job))
+    },
   })
 }

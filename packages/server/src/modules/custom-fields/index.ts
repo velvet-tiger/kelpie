@@ -1,4 +1,5 @@
 import type { KelpieModule } from '../../runtime/module.ts'
+import { registerCustomFieldsBulkActions } from './bulkActions.ts'
 import { CUSTOM_FIELDS_LIMIT } from './capabilities.ts'
 import { customFieldsEvents } from './events.ts'
 import { mountCustomFieldsRoutes } from './routes.ts'
@@ -54,6 +55,8 @@ export function createCustomFieldsModule(migrationsDirectory: string): KelpieMod
       })
 
       registerCustomFieldsTools(context.mcp, service)
+
+      registerCustomFieldsBulkActions(context.bulkActions, context.db)
 
       return Promise.resolve()
     },

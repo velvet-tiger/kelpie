@@ -1,4 +1,6 @@
 import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm'
+import type { SQL } from 'drizzle-orm'
+import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 
 import type { CompanyAddress, CustomFieldValue, PersonAddress } from '@kelpie/schemas'
 import type { Queryable } from '../../runtime/transaction.ts'
@@ -46,6 +48,15 @@ const LOOKUP_CHUNK = 1_000
 
 /** How many records an export reads per round trip. */
 export const EXPORT_PAGE = 500
+
+/**
+ * Narrows an export page to `only`, the records of a selection. Undefined
+ * exports every record. Paging and order are unchanged, so a selection's rows
+ * are the whole export's rows for the same records.
+ */
+function onlyIds(column: AnyPgColumn, only: readonly string[] | undefined): SQL | undefined {
+  return only === undefined ? undefined : inArray(column, [...only])
+}
 
 function chunked<T>(values: readonly T[], size: number): readonly (readonly T[])[] {
   const chunks: T[][] = []
@@ -640,6 +651,7 @@ export function readCompanies(
   db: Queryable,
   workspaceId: string,
   after: string,
+  only?: readonly string[],
 ): Promise<ExportCompanyRow[]> {
   return db
     .select({
@@ -658,7 +670,7 @@ export function readCompanies(
       customFields: companies.customFields,
     })
     .from(companies)
-    .where(and(eq(companies.workspaceId, workspaceId), gt(companies.id, after)))
+    .where(and(eq(companies.workspaceId, workspaceId), gt(companies.id, after), onlyIds(companies.id, only)))
     .orderBy(asc(companies.id))
     .limit(EXPORT_PAGE)
 }
@@ -692,6 +704,7 @@ export async function readPeople(
   db: Queryable,
   workspaceId: string,
   after: string,
+  only?: readonly string[],
 ): Promise<ExportPersonRow[]> {
   const rows = await db
     .select({
@@ -714,7 +727,7 @@ export async function readPeople(
       customFields: people.customFields,
     })
     .from(people)
-    .where(and(eq(people.workspaceId, workspaceId), gt(people.id, after)))
+    .where(and(eq(people.workspaceId, workspaceId), gt(people.id, after), onlyIds(people.id, only)))
     .orderBy(asc(people.id))
     .limit(EXPORT_PAGE)
 
@@ -772,6 +785,7 @@ export function readPositions(
   db: Queryable,
   workspaceId: string,
   after: string,
+  only?: readonly string[],
 ): Promise<ExportPositionRow[]> {
   return db
     .select({
@@ -786,7 +800,7 @@ export function readPositions(
       companies,
       and(eq(companies.id, positions.companyId), eq(companies.workspaceId, workspaceId)),
     )
-    .where(and(eq(positions.workspaceId, workspaceId), gt(positions.id, after)))
+    .where(and(eq(positions.workspaceId, workspaceId), gt(positions.id, after), onlyIds(positions.id, only)))
     .orderBy(asc(positions.id))
     .limit(EXPORT_PAGE)
 }
@@ -816,6 +830,7 @@ export function readDeals(
   db: Queryable,
   workspaceId: string,
   after: string,
+  only?: readonly string[],
 ): Promise<ExportDealRow[]> {
   return db
     .select({
@@ -842,7 +857,7 @@ export function readDeals(
     .innerJoin(pipelineStages, eq(pipelineStages.id, deals.stageId))
     .leftJoin(workspaceMembers, eq(workspaceMembers.id, deals.ownerId))
     .leftJoin(users, eq(users.id, workspaceMembers.userId))
-    .where(and(eq(deals.workspaceId, workspaceId), gt(deals.id, after)))
+    .where(and(eq(deals.workspaceId, workspaceId), gt(deals.id, after), onlyIds(deals.id, only)))
     .orderBy(asc(deals.id))
     .limit(EXPORT_PAGE)
 }
@@ -919,6 +934,7 @@ export function readOpportunities(
   db: Queryable,
   workspaceId: string,
   after: string,
+  only?: readonly string[],
 ): Promise<ExportOpportunityRow[]> {
   return db
     .select({
@@ -941,7 +957,7 @@ export function readOpportunities(
     .innerJoin(pipelineStages, eq(pipelineStages.id, opportunities.stageId))
     .leftJoin(workspaceMembers, eq(workspaceMembers.id, opportunities.ownerId))
     .leftJoin(users, eq(users.id, workspaceMembers.userId))
-    .where(and(eq(opportunities.workspaceId, workspaceId), gt(opportunities.id, after)))
+    .where(and(eq(opportunities.workspaceId, workspaceId), gt(opportunities.id, after), onlyIds(opportunities.id, only)))
     .orderBy(asc(opportunities.id))
     .limit(EXPORT_PAGE)
 }
@@ -954,6 +970,7 @@ export function readEnquiries(
   db: Queryable,
   workspaceId: string,
   after: string,
+  only?: readonly string[],
 ): Promise<ExportEnquiryRow[]> {
   return db
     .select({
@@ -975,7 +992,7 @@ export function readEnquiries(
     .innerJoin(pipelineStages, eq(pipelineStages.id, enquiries.stageId))
     .leftJoin(workspaceMembers, eq(workspaceMembers.id, enquiries.ownerId))
     .leftJoin(users, eq(users.id, workspaceMembers.userId))
-    .where(and(eq(enquiries.workspaceId, workspaceId), gt(enquiries.id, after)))
+    .where(and(eq(enquiries.workspaceId, workspaceId), gt(enquiries.id, after), onlyIds(enquiries.id, only)))
     .orderBy(asc(enquiries.id))
     .limit(EXPORT_PAGE)
 }
@@ -991,6 +1008,7 @@ export function readPartnerships(
   db: Queryable,
   workspaceId: string,
   after: string,
+  only?: readonly string[],
 ): Promise<ExportPartnershipRow[]> {
   return db
     .select({
@@ -1015,7 +1033,7 @@ export function readPartnerships(
     .innerJoin(pipelineStages, eq(pipelineStages.id, partnerships.stageId))
     .leftJoin(workspaceMembers, eq(workspaceMembers.id, partnerships.ownerId))
     .leftJoin(users, eq(users.id, workspaceMembers.userId))
-    .where(and(eq(partnerships.workspaceId, workspaceId), gt(partnerships.id, after)))
+    .where(and(eq(partnerships.workspaceId, workspaceId), gt(partnerships.id, after), onlyIds(partnerships.id, only)))
     .orderBy(asc(partnerships.id))
     .limit(EXPORT_PAGE)
 }
@@ -1032,6 +1050,7 @@ export function readRaises(
   db: Queryable,
   workspaceId: string,
   after: string,
+  only?: readonly string[],
 ): Promise<ExportRaiseRow[]> {
   return db
     .select({
@@ -1057,7 +1076,7 @@ export function readRaises(
     .innerJoin(pipelineStages, eq(pipelineStages.id, raises.stageId))
     .leftJoin(workspaceMembers, eq(workspaceMembers.id, raises.ownerId))
     .leftJoin(users, eq(users.id, workspaceMembers.userId))
-    .where(and(eq(raises.workspaceId, workspaceId), gt(raises.id, after)))
+    .where(and(eq(raises.workspaceId, workspaceId), gt(raises.id, after), onlyIds(raises.id, only)))
     .orderBy(asc(raises.id))
     .limit(EXPORT_PAGE)
 }

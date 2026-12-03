@@ -120,7 +120,7 @@ context.bulkActions.target({
 - `resource` names the scopes that guard the type: `people:read` for every action, then `people:write` or `people:delete`.
 - `filter` takes the same keys as the type's list `GET`. Make it strict, so an unknown key is a `422`.
 - `listIds` reads through your own list, so a filter selects what the list page shows. Leave out the ids in `except` while you page, so they take no room under `limit`, and stop as soon as you have `limit` ids.
-- `capabilities` offers `remove`, `tags` and `owner`. Core's `core.delete`, tag and owner actions apply to a type that offers them.
+- `capabilities` offers `remove`, `tags`, `owner` and `customFields`. Core's `core.delete`, tag, owner and `core.set_custom_field` actions apply to a type that offers them.
 
 **An action** has a key named `<module>.<action>`, in lowercase. A second action with one key fails boot.
 
@@ -145,9 +145,10 @@ context.bulkActions.action({
 ```
 
 - `params` is a Zod schema. The catalog shows it as JSON Schema, and the UI draws its form from it. Reuse the enums from `@kelpie/schemas` and the fields of your own update body.
-- `scope` is `'write'` or `'delete'` on the target's resource. `extraScopes` adds more, as `lists:write` for the list actions. `role` sets the lowest workspace role, `member` by default.
+- `scope` is `'read'`, `'write'` or `'delete'` on the target's resource. `'read'` is for an action that changes no record of the type, such as `core.export`. `extraScopes` adds more, as `lists:write` for the list actions. `role` sets the lowest workspace role, `member` by default.
 - `refuses(actor)` states a rule that role and scopes cannot. It answers why the caller may not run the action, or `null`. Core's `decisions.confirm` uses it to allow a signed-in member only. The catalog hides the action from that caller, and a create or a running job refuses it.
 - `appliesTo(target)` narrows `targetTypes` by what a target offers, such as a capability.
+- `download` offers a file once the job ends `completed` or `completed_with_errors`: `{ fileName, contentType, stream }`. `stream(actor, targetType, recordIds, params)` yields the file a chunk at a time, built at download time, so nothing is stored. Core sets the job's `download_url` and serves `GET /v1/bulk-actions/:id/download` to the job's requester only, and only while they may still run the action. `core.export` is the example.
 
 **The `run` contract.** `run` changes one record through your service, so the rules, the activity and the event are those of a single change. Do not decide on your own whether the caller may act: the service does. It answers one of two results, or it throws.
 

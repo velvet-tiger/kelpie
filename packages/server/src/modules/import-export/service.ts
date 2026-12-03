@@ -245,8 +245,14 @@ export interface ImportExportService {
    */
   commit(actor: Actor, id: string, csv: string): Promise<ImportJobView>
   deleteJob(actor: Actor, id: string): Promise<void>
-  /** CSV lines for a whole object, a page of records at a time. */
-  exportCsv(actor: Actor, object: ExportObject): AsyncGenerator<string>
+  /**
+   * CSV lines for a whole object, a page of records at a time.
+   *
+   * @param only The records of a selection, for a bulk export. Undefined
+   *   exports every record. The admin rule is the same either way.
+   * @throws AppError 403 before the first line, for a caller who is not an admin.
+   */
+  exportCsv(actor: Actor, object: ExportObject, only?: readonly string[]): AsyncGenerator<string>
   templateCsv(actor: Actor, object: ExportObject): Promise<string>
 }
 
@@ -1379,8 +1385,8 @@ export function createImportExportService(
       ])
     },
 
-    exportCsv(actor, object) {
-      return streamExport(dependencies.db, requireAdminWorkspace(actor), object)
+    exportCsv(actor, object, only) {
+      return streamExport(dependencies.db, requireAdminWorkspace(actor), object, only)
     },
 
     templateCsv(actor, object) {
@@ -1408,7 +1414,7 @@ export function createImportExportService(
       answering({ operation: 'delete', jobId: id }, () => unguarded.deleteJob(actor, id)),
     // Not wrapped: it is a stream, and a fault in it comes after the answer has
     // started. Its queries carry a workspace id and a record id, and no cell.
-    exportCsv: (actor, object) => unguarded.exportCsv(actor, object),
+    exportCsv: (actor, object, only) => unguarded.exportCsv(actor, object, only),
     templateCsv: (actor, object) =>
       answering({ operation: 'template' }, () => unguarded.templateCsv(actor, object)),
   }

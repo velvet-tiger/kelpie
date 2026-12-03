@@ -1,5 +1,6 @@
 import type { KelpieModule } from '../../runtime/module.ts'
 import { createActivityRecorder } from '../activities/index.ts'
+import { registerPositionsBulkActions } from './bulkActions.ts'
 import { positionsEvents } from './events.ts'
 import { mountPositionsRoutes } from './routes.ts'
 import * as schema from './schema.ts'
@@ -37,6 +38,8 @@ export function createPositionsModule(migrationsDirectory: string): KelpieModule
       })
 
       registerPositionsTools(context.mcp, service)
+
+      registerPositionsBulkActions(context.bulkActions, context.db, service)
 
       return Promise.resolve()
     },

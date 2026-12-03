@@ -1,6 +1,7 @@
 import { BULK_ACTION_TARGET_TYPES, BULK_JOB_STATUSES, bulkActionRequestSchema, bulkPreviewRequestSchema } from '@kelpie/schemas'
 import type { BulkActionTargetType, BulkJobStatus } from '@kelpie/schemas'
 import type { Context, Hono } from 'hono'
+import { stream } from 'hono/streaming'
 import { z } from 'zod'
 
 import { AppError } from '../../lib/errors.ts'
@@ -24,8 +25,12 @@ export interface BulkActionsRoutesDependencies extends CredentialDependencies {
   readonly service: BulkActionsService
 }
 
-/** The job as the wire shows it. The record ids stay on the server: they can run to 10,000. */
-export function jobResponse(job: BulkJobRecord): Record<string, unknown> {
+/**
+ * The job as the wire shows it. The record ids stay on the server: they can
+ * run to 10,000. `downloadUrl` is what `BulkActionsService.downloadUrl`
+ * answers for the caller.
+ */
+export function jobResponse(job: BulkJobRecord, downloadUrl: string | null): Record<string, unknown> {
   return {
     id: job.id,
     target_type: job.targetType,
@@ -43,6 +48,7 @@ export function jobResponse(job: BulkJobRecord): Record<string, unknown> {
     created_at: job.createdAt.toISOString(),
     started_at: job.startedAt?.toISOString() ?? null,
     finished_at: job.finishedAt?.toISOString() ?? null,
+    download_url: downloadUrl,
   }
 }
 
@@ -142,34 +148,56 @@ export function mountBulkActionsRoutes(
 
   router.post('/bulk-actions', async (context) => {
     const body = await readJsonBody(context, bulkActionRequestSchema)
-    const job = await dependencies.service.create(
-      await requireActor(context),
-      body,
-      readIdempotencyKey(context),
-    )
+    const actor = await requireActor(context)
+    const job = await dependencies.service.create(actor, body, readIdempotencyKey(context))
 
-    return context.json(jobResponse(job), 202)
+    return context.json(jobResponse(job, dependencies.service.downloadUrl(actor, job)), 202)
   })
 
   router.get('/bulk-actions', async (context) => {
+    const actor = await requireActor(context)
     const page = await dependencies.service.list(
-      await requireActor(context),
+      actor,
       { status: readStatusFilter(context) },
       readListParameters(context),
     )
 
-    return context.json(pageBody(page, jobResponse))
+    return context.json(pageBody(page, (job) => jobResponse(job, dependencies.service.downloadUrl(actor, job))))
   })
 
   router.get('/bulk-actions/:id', async (context) => {
-    const job = await dependencies.service.get(await requireActor(context), context.req.param('id'))
+    const actor = await requireActor(context)
+    const job = await dependencies.service.get(actor, context.req.param('id'))
 
-    return context.json(jobResponse(job))
+    return context.json(jobResponse(job, dependencies.service.downloadUrl(actor, job)))
   })
 
   router.post('/bulk-actions/:id/cancel', async (context) => {
-    const job = await dependencies.service.cancel(await requireActor(context), context.req.param('id'))
+    const actor = await requireActor(context)
+    const job = await dependencies.service.cancel(actor, context.req.param('id'))
 
-    return context.json(jobResponse(job))
+    return context.json(jobResponse(job, dependencies.service.downloadUrl(actor, job)))
+  })
+
+  /**
+   * Streams a finished job's file, such as the CSV of an export.
+   *
+   * Every check runs before the stream opens: once the first chunk is
+   * written, the status is already sent.
+   */
+  router.get('/bulk-actions/:id/download', async (context) => {
+    const file = await dependencies.service.download(await requireActor(context), context.req.param('id'))
+    const encoder = new TextEncoder()
+
+    context.header('Content-Type', file.contentType)
+    context.header('Content-Disposition', `attachment; filename="${file.fileName}"`)
+    // A workspace's data is not a thing to leave in a shared cache.
+    context.header('Cache-Control', 'private, no-store')
+
+    return stream(context, async (writable) => {
+      for await (const line of file.lines) {
+        await writable.write(encoder.encode(line))
+      }
+    })
   })
 }

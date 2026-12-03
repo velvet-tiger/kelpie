@@ -8,6 +8,7 @@ import {
   bulkIdFilter,
   bulkTermFilter,
   collectListIds,
+  customFieldsThrough,
   existingTargetIds,
   ownerThrough,
   tagsThrough,
@@ -90,10 +91,11 @@ export function createEnquiriesModule(migrationsDirectory: string): KelpieModule
           remove: (actor, id) => service.remove(actor, id),
           tags: tagsThrough(service),
           owner: ownerThrough(service),
+          customFields: customFieldsThrough(service),
         },
       })
 
-      registerEnquiriesBulkActions(context.bulkActions, context.db, service)
+      registerEnquiriesBulkActions(context.bulkActions, context.db, service, conversions)
 
       return Promise.resolve()
     },

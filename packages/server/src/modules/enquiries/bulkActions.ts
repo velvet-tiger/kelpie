@@ -1,10 +1,18 @@
 import { z } from 'zod'
 
-import type { BulkActionRegistry } from '../../runtime/bulkActions.ts'
+import { AppError } from '../../lib/errors.ts'
+import type { BulkActionRegistry, BulkRecordOutcome } from '../../runtime/bulkActions.ts'
 import type { Queryable } from '../../runtime/transaction.ts'
 import { requireFirstClosedStage, setFieldAction, stageMoveAction } from '../bulkActionTargets.ts'
+import type { ConversionsService } from '../conversions/index.ts'
 import { updateBody } from './routes.ts'
-import type { EnquiriesService } from './service.ts'
+import type { EnquiriesService, EnquiryView } from './service.ts'
+
+const ALREADY_CONVERTED: BulkRecordOutcome = { result: 'skipped', reason: 'already_converted' }
+
+function isConverted(enquiry: EnquiryView): boolean {
+  return enquiry.convertedDealId !== null || enquiry.convertedTargetId !== null
+}
 
 /**
  * Bulk actions on enquiry records, through the enquiries service's own update, so
@@ -12,7 +20,12 @@ import type { EnquiriesService } from './service.ts'
  * single move. A stage must be one of the enquiry pipeline's own: another
  * pipeline's stage is a 422 at create, not a failure on every record.
  */
-export function registerEnquiriesBulkActions(registry: BulkActionRegistry, db: Queryable, service: EnquiriesService): void {
+export function registerEnquiriesBulkActions(
+  registry: BulkActionRegistry,
+  db: Queryable,
+  service: EnquiriesService,
+  conversions: ConversionsService,
+): void {
   registry.action(
     stageMoveAction({
       db,
@@ -48,4 +61,34 @@ export function registerEnquiriesBulkActions(registry: BulkActionRegistry, db: Q
       },
     }),
   )
+
+  // The conversion `POST /v1/enquiries/:id/convert` runs, with its default
+  // target: a Deal. It creates a Deal, so it needs `deals:write` as well as
+  // the enquiry's write scope, as the single conversion does.
+  registry.action({
+    key: 'enquiries.convert_to_deal',
+    label: 'Convert to deal',
+    targetTypes: ['enquiry'],
+    params: z.strictObject({}),
+    scope: 'write',
+    extraScopes: ['deals:write'],
+    destructive: false,
+    run: async (actor, _targetType, enquiryId) => {
+      if (isConverted(await service.get(actor, enquiryId))) return ALREADY_CONVERTED
+
+      try {
+        await conversions.convert(actor, 'enquiry', enquiryId, { targetType: 'deal' })
+      } catch (error: unknown) {
+        // Converted by someone else since the read. Any other conflict, such
+        // as a deal pipeline with no stages, is a failure of this record.
+        if (error instanceof AppError && error.code === 'conflict' && isConverted(await service.get(actor, enquiryId))) {
+          return ALREADY_CONVERTED
+        }
+
+        throw error
+      }
+
+      return { result: 'succeeded' }
+    },
+  })
 }

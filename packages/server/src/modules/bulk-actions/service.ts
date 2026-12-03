@@ -79,6 +79,16 @@ export interface BulkPreview {
   readonly overLimit: boolean
 }
 
+/** A finished job's file, ready to stream. */
+export interface BulkJobDownload {
+  readonly fileName: string
+  readonly contentType: string
+  readonly lines: AsyncGenerator<string>
+}
+
+/** The statuses after which a job's file can be downloaded: it ran to the end. */
+const DOWNLOADABLE_STATUSES: readonly BulkJobStatus[] = ['completed', 'completed_with_errors']
+
 export interface BulkJobFilters {
   readonly status?: BulkJobStatus | undefined
 }
@@ -90,6 +100,19 @@ export interface BulkActionsService {
   get(actor: Actor, id: string): Promise<BulkJobRecord>
   list(actor: Actor, filters: BulkJobFilters, query: ListQueryParameters): Promise<Page<BulkJobRecord>>
   cancel(actor: Actor, id: string): Promise<BulkJobRecord>
+  /**
+   * The path of the job's file for this caller, or null: the job has not
+   * finished, its action offers no file, or the caller did not request it.
+   */
+  downloadUrl(actor: Actor, job: BulkJobRecord): string | null
+  /**
+   * The job's file, built now from its records.
+   *
+   * @throws AppError 404 to anyone but the requester, and to the requester
+   *   once they may no longer run the action (no longer an admin, or a
+   *   scope gone). 409 while the job has not finished.
+   */
+  download(actor: Actor, id: string): Promise<BulkJobDownload>
 }
 
 /** JSON Schema for an action's params, as a form builder reads it. */
@@ -102,6 +125,10 @@ function paramsJsonSchema(action: BulkAction): Readonly<Record<string, unknown>>
 
 function isFinal(status: string): boolean {
   return BULK_JOB_FINAL_STATUSES.some((final) => final === status)
+}
+
+function isDownloadable(status: string): boolean {
+  return DOWNLOADABLE_STATUSES.some((done) => done === status)
 }
 
 export function createBulkActionsService(dependencies: BulkActionsDependencies): BulkActionsService {
@@ -389,6 +416,46 @@ export function createBulkActionsService(dependencies: BulkActionsDependencies):
       await repository.requestCancel(dependencies.db, workspaceId, id, dependencies.now())
 
       return requireReadable(actor, id)
+    },
+
+    downloadUrl(actor, job) {
+      const action = registry.findAction(job.actionKey)
+
+      if (action?.download === undefined || !isDownloadable(job.status) || job.requestedBy !== requesterKey(actor)) {
+        return null
+      }
+
+      return `/v1/bulk-actions/${job.id}/download`
+    },
+
+    async download(actor, id) {
+      const workspaceId = requireWorkspaceId(actor)
+      const job = await repository.findJob(dependencies.db, workspaceId, id)
+      const target = job === undefined ? undefined : registry.findTarget(job.targetType)
+      const action = job === undefined ? undefined : registry.findAction(job.actionKey)
+      const download = action?.download
+      const gone = AppError.notFound('Bulk job not found')
+
+      // The file holds the records themselves, so it goes to the requester
+      // alone, and only while they could run the action now. Anyone else
+      // learns nothing about the job, not even that it exists.
+      if (job === undefined || target === undefined || action === undefined || download === undefined) throw gone
+      if (job.requestedBy !== requesterKey(actor) || !canReadJob(registry, actor, job)) throw gone
+      if (!(await moduleEnabled(entitlements, workspaceId, target))) throw gone
+      if (!(await moduleEnabled(entitlements, workspaceId, action))) throw gone
+      if (refusalFor(actor, target, action) !== null) throw gone
+
+      if (!isDownloadable(job.status)) {
+        throw AppError.conflict(`There is no file yet: this job is ${job.status}`)
+      }
+
+      const recordIds = await repository.readRecordIds(dependencies.db, workspaceId, id, 0, job.recordCount)
+
+      return {
+        fileName: download.fileName(target.targetType),
+        contentType: download.contentType,
+        lines: download.stream(actor, target.targetType, recordIds, job.params),
+      }
     },
   }
 }

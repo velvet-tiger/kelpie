@@ -51,7 +51,7 @@ Every endpoint here has integration tests against a real Postgres.
 | Public forms | `POST /v1/public/workspaces/:workspace_id/forms/:slug/submit` and `GET /v1/public/workspaces/:workspace_id/forms/:form_id/embed`. No credentials, any origin |
 | Export | `GET /v1/export/{object}.csv` for `people`, `companies`, `positions`, `deals`, `opportunities`, `enquiries`, `partnerships`, `raises` and `custom_fields`, and `GET /v1/export/templates/{object}.csv` |
 | Import | `POST /v1/import/jobs` (multipart; `object` is one of the nine export objects), `GET /v1/import/jobs/:id`, `POST /v1/import/jobs/:id/commit`, `DELETE /v1/import/jobs/:id` |
-| Bulk actions | `GET /v1/bulk-actions/catalog?target_type=`, `POST /v1/bulk-actions/preview`, `POST /v1/bulk-actions` (answers `202`), `GET /v1/bulk-actions` (filter `?status=`), `GET /v1/bulk-actions/:id`, `POST /v1/bulk-actions/:id/cancel`. One action over up to 10,000 records of one type, as a background job |
+| Bulk actions | `GET /v1/bulk-actions/catalog?target_type=`, `POST /v1/bulk-actions/preview`, `POST /v1/bulk-actions` (answers `202`), `GET /v1/bulk-actions` (filter `?status=`), `GET /v1/bulk-actions/:id`, `POST /v1/bulk-actions/:id/cancel`, `GET /v1/bulk-actions/:id/download`. One action over up to 10,000 records of one type, as a background job |
 | Sample data | `POST /v1/workspaces/:id/sample-data`. Admin only, one transaction. Adds the fixture next to existing records. `409` when a sample email or domain is already present |
 | Public config | `GET /v1/public/config` — `{ runtime_mode, site_name, signups_enabled, regions }`, no credentials. Feeds the named banner a non-production install shows (`KELPIE_SITE_NAME`), whether sign-up is open, and the region list a multi-region assembly advertises on signed-out pages. `regions` is `[]` when the assembly did not declare any |
 | Agent tasks | `GET /v1/agent-tasks?target_type=`, `POST /v1/agent-tasks/:task_id/resolve` and `/run`. Runs at `GET /v1/agent-runs[/:id]`, filters `?agent_id=` and `?status=`. Registered agents: `GET`, `POST /v1/agents`, `GET`, `PATCH`, `DELETE /v1/agents/:id` — writes admin only, reads any member |
@@ -117,7 +117,7 @@ One person, or one workspace key, may have at most 5 jobs queued or running in a
 
 `GET /v1/bulk-actions/catalog?target_type=` answers `{ data, next_cursor: null }`. Each entry is `{ key, label, target_types, params_schema, destructive }`, and `params_schema` is the JSON Schema of the action's params. The catalog lists only the actions this caller may run on that type: the module is on, and the caller has the role and the scopes. `target_type` is required.
 
-A job is `{ id, target_type, action, params, status, total_count, processed_count, succeeded_count, skipped_count, failed_count, failures, failure_reason, created_by_id, created_at, started_at, finished_at }`. The ids have the prefix `bjob_`. The record ids stay on the server. `status` is `queued` until a worker starts it, then `running`, then one of four final statuses:
+A job is `{ id, target_type, action, params, status, total_count, processed_count, succeeded_count, skipped_count, failed_count, failures, failure_reason, created_by_id, created_at, started_at, finished_at, download_url }`. The ids have the prefix `bjob_`. The record ids stay on the server. `status` is `queued` until a worker starts it, then `running`, then one of four final statuses:
 
 | Status | Meaning |
 | --- | --- |
@@ -134,7 +134,9 @@ The worker runs one job per workspace at a time, in batches of 100. Before each 
 
 `POST /v1/bulk-actions/:id/cancel` needs what creating the job needs now: the role, and the read and write or delete scopes for its type. A key that can only read the job answers `403`. It ends a queued job at once. A running job stops before its next batch, and the answer shows it still `running`. Cancelling a job that has ended answers `409`. A job whose run fails three times ends `failed`.
 
-**A bulk action needs the bulk scope and the type's scopes.** Every route and tool needs `bulk_actions:read`, which `read:objects` and `read:all` include. Running an action also needs `{resource}:read` for the type, because a selection reads its records, and the scope a single change needs: `people:write` to set a field on people, `people:delete` to delete them. A write scope includes read. A delete scope does not, so deleting people needs `people:read` too. The list actions also need `lists:write`. The scopes are checked when the job is created and again before each batch.
+**An export job offers a file.** A `core.export` job checks that each record still exists. When it ends `completed` or `completed_with_errors`, `download_url` holds `/v1/bulk-actions/:id/download`. That route streams the CSV the type's `GET /v1/export/{object}.csv` streams, with the same header, columns and rows, for the job's records only. The file is built at download time, so a record deleted since the job ran is not in it. Only the person or key that created the job may download it, and only while it may still run the action: an admin with `import_export:read` and the type's read scope. Anyone else gets `404`, and `download_url` is `null` for them. A download before the job ends answers `409`. `download_url` is `null` for every other action.
+
+**A bulk action needs the bulk scope and the type's scopes.** Every route and tool needs `bulk_actions:read`, which `read:objects` and `read:all` include. Running an action also needs `{resource}:read` for the type, because a selection reads its records, and the scope a single change needs: `people:write` to set a field on people, `people:delete` to delete them. A write scope includes read. A delete scope does not, so deleting people needs `people:read` too. The list actions also need `lists:write`. An action that creates a record of another type also needs that type's write scope: `attendances:write`, `candidates:write`, `positions:write`, `plan_items:write` or `deals:write`. `core.export` changes nothing, so it needs only the type's read scope and `import_export:read`, and the admin role. The scopes are checked when the job is created and again before each batch.
 
 A job can be read by the person or key that created it, and by workspace admins. A person reads their jobs from any of their credentials. Either way, the caller must hold `{resource}:read` for the job's type. Any other job answers `404`. `GET /v1/bulk-actions` lists the jobs this caller may read, newest first. A finished job created more than 30 days ago is deleted when a later job is created in the workspace, up to 100 at each create.
 
@@ -145,7 +147,7 @@ The refusals, before any record is read:
 | Status | When |
 | --- | --- |
 | `403` | A missing scope or role, a caller the action does not allow, or a module switched off (`entitlement_required`) |
-| `404` | An unknown action, an action the type does not offer, or a list, stage or member in `params` that is not in the workspace |
+| `404` | An unknown action, an action the type does not offer, or a list, stage, member, custom field, event, role or company in `params` that is not in the workspace |
 | `409` | An `Idempotency-Key` that names a job this caller may not have, a create while the caller has 5 jobs queued or running, or a cancel of an ended job |
 | `422` | A bad body, bad `params`, a bad filter, an empty selection, a selection over 10,000, a stage of another pipeline, or a list of another type |
 
@@ -170,6 +172,13 @@ The actions, with their params:
 | `hiring.set_status`, `hiring.set_interview_stage` | `candidate` | `{ status }`, `{ interview_stage }`. A stage on a candidate who is not in process fails that record |
 | `decisions.confirm` | `decision` | none. A signed-in member only, never a key or a token |
 | `plans.mark_done`, `plans.reassign`, `plans.reschedule` | `plan_item` | none, `{ owner_id }` (a member id or `null`), `{ date }` |
+| `core.set_custom_field` | `person`, `company`, `deal`, `enquiry`, `opportunity`, `partnership`, `raise`, `event` | `{ field_id, value }`. The field must belong to that type, and the value must fit it as on a record's own `PATCH`. `null` clears it |
+| `core.export` | `person`, `company`, `deal`, `enquiry`, `opportunity`, `partnership`, `raise` | none. Admin only. The finished job's `download_url` streams the CSV |
+| `events.invite` | `person` | `{ event_id }`. Registers each person for the event. A person already registered is skipped. Needs `attendances:write` |
+| `hiring.add_candidate` | `person` | `{ role_id }`. Adds each person as a candidate in process. One already a candidate for the role is skipped. Needs `candidates:write` |
+| `positions.add_to_company` | `person` | `{ company_id, title }`, the title required. Creates a Position with that title. A person with any Position at the company is skipped. Needs `positions:write` |
+| `plans.add_item` | `deal`, `opportunity`, `partnership`, `raise` | `{ title, date, owner_id? }`. A record with an open item of the same title, date and owner is skipped. Needs `plan_items:write` |
+| `enquiries.convert_to_deal` | `enquiry` | none. The conversion `POST /v1/enquiries/:id/convert` makes. An enquiry already converted is skipped. Needs `deals:write` |
 
 The enum params take the same values as the field on the record's own `PATCH`. A module outside core can add its own actions, so read the catalog rather than this table.
 

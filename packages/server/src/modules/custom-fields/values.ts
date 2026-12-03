@@ -186,6 +186,28 @@ function typeError(key: string, message: string): AppError {
   ])
 }
 
+/**
+ * One value checked against its definition and turned into its stored form.
+ * The rule a record's own `PATCH` applies, for a caller that sets one field
+ * on many records.
+ *
+ * @throws AppError 422 naming `custom_fields.<key>` when the value does not fit.
+ */
+export function validateCustomFieldValue(
+  definition: CustomFieldDefinitionRecord,
+  value: CustomFieldWireValue,
+): StoredCustomFieldValue {
+  return validateValue(definition, value)
+}
+
+/** Whether two stored values are the same, compared as a merge compares them. */
+export function sameCustomFieldValue(
+  before: StoredCustomFieldValue | undefined,
+  after: StoredCustomFieldValue | undefined,
+): boolean {
+  return sameValue(before, after)
+}
+
 function validateValue(
   definition: CustomFieldDefinitionRecord,
   value: CustomFieldWireValue,

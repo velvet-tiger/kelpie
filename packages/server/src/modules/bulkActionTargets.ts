@@ -1,4 +1,4 @@
-import type { BulkActionTargetType, PipelineKind } from '@kelpie/schemas'
+import type { BulkActionTargetType, CustomFieldValue, CustomFieldWireValue, PipelineKind } from '@kelpie/schemas'
 import { and, eq, inArray } from 'drizzle-orm'
 import { z } from 'zod'
 
@@ -11,6 +11,7 @@ import { MAX_PAGE_SIZE } from '../lib/pagination.ts'
 import type { ListQueryParameters, Page } from '../lib/pagination.ts'
 import type {
   BulkActionDefinition,
+  BulkCustomFieldsCapability,
   BulkOwnerCapability,
   BulkRecordOutcome,
   BulkTagsCapability,
@@ -174,6 +175,29 @@ export function ownerThrough(service: OwnedService): BulkOwnerCapability {
     read: async (actor, id) => (await service.get(actor, id)).ownerId ?? null,
     write: async (actor, id, ownerId) => {
       await service.update(actor, id, { ownerId })
+    },
+  }
+}
+
+/** A service whose records carry custom field values, read with `get` and merged with `update`. */
+interface CustomFieldService {
+  get(actor: Actor, id: string): Promise<{ readonly customFields: Readonly<Record<string, CustomFieldValue>> }>
+  update(
+    actor: Actor,
+    id: string,
+    changes: { readonly customFields: Readonly<Record<string, CustomFieldWireValue | null>> },
+  ): Promise<unknown>
+}
+
+/**
+ * One key at a time, through the service's merge `PATCH`, so the value is
+ * checked against the definition and the change is filed as a single edit is.
+ */
+export function customFieldsThrough(service: CustomFieldService): BulkCustomFieldsCapability {
+  return {
+    read: async (actor, id) => (await service.get(actor, id)).customFields,
+    write: async (actor, id, key, value) => {
+      await service.update(actor, id, { customFields: { [key]: value } })
     },
   }
 }

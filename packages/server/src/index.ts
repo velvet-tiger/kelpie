@@ -162,11 +162,13 @@ export { bulkActionScopesFor } from './runtime/bulkActions.ts'
 export type {
   BulkAction,
   BulkActionDefinition,
+  BulkActionDownload,
   BulkActionRegistry,
   BulkActionResource,
   BulkActionScope,
   BulkActionTarget,
   BulkActionTargetDefinition,
+  BulkCustomFieldsCapability,
   BulkOwnerCapability,
   BulkRecordOutcome,
   BulkRunContext,

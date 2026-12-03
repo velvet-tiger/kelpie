@@ -1,5 +1,6 @@
 import type { KelpieModule } from '../../runtime/module.ts'
 import { createActivityRecorder } from '../activities/index.ts'
+import { registerImportExportBulkActions } from './bulkActions.ts'
 import { importExportEvents } from './events.ts'
 import { mountImportExportRoutes } from './routes.ts'
 import * as schema from './schema.ts'
@@ -44,6 +45,8 @@ export function createImportExportModule(migrationsDirectory: string): KelpieMod
       })
 
       registerImportExportTools(context.mcp, service)
+
+      registerImportExportBulkActions(context.bulkActions, service)
 
       return Promise.resolve()
     },

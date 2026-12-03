@@ -93,12 +93,21 @@ async function customFieldDefinitionsFor(
   return definitionsForObject(db, workspaceId, objectType)
 }
 
+/**
+ * @param only The records to export, for the export of a selection. Undefined
+ *   exports every record. Either way the header, the columns and the row
+ *   format are the same, and rows come in the same order.
+ */
 export async function* streamExport(
   db: Database,
   workspaceId: string,
   object: ExportObject,
+  only?: readonly string[],
 ): AsyncGenerator<string> {
   if (object === 'custom_fields') {
+    // Definitions are not records a selection can name.
+    if (only !== undefined) throw new Error('custom field definitions cannot be exported as a selection')
+
     yield csvLine(headersFor(object))
 
     yield* pageThrough({
@@ -113,28 +122,33 @@ export async function* streamExport(
 
   yield csvLine(headersFor(object, definitions))
 
+  // An empty selection is a header and no rows. `IN ()` is not valid SQL.
+  if (only !== undefined && only.length === 0) {
+    return
+  }
+
   switch (object) {
     case 'companies':
       yield* pageThrough({
-        read: (after) => repository.readCompanies(db, workspaceId, after),
+        read: (after) => repository.readCompanies(db, workspaceId, after, only),
         cells: (rows) => Promise.resolve(rows.map((row) => companyCells(row, definitions))),
       })
       return
     case 'people':
       yield* pageThrough({
-        read: (after) => repository.readPeople(db, workspaceId, after),
+        read: (after) => repository.readPeople(db, workspaceId, after, only),
         cells: (rows) => Promise.resolve(rows.map((row) => personCells(row, definitions))),
       })
       return
     case 'positions':
       yield* pageThrough({
-        read: (after) => repository.readPositions(db, workspaceId, after),
+        read: (after) => repository.readPositions(db, workspaceId, after, only),
         cells: (rows) => Promise.resolve(rows.map(positionCells)),
       })
       return
     case 'deals':
       yield* pageThrough({
-        read: (after) => repository.readDeals(db, workspaceId, after),
+        read: (after) => repository.readDeals(db, workspaceId, after, only),
         cells: (rows) =>
           linkedPersonEmailCells(db, workspaceId, 'deal', rows, (row, personEmails) =>
             dealCells(row, personEmails, definitions),
@@ -143,7 +157,7 @@ export async function* streamExport(
       return
     case 'opportunities':
       yield* pageThrough({
-        read: (after) => repository.readOpportunities(db, workspaceId, after),
+        read: (after) => repository.readOpportunities(db, workspaceId, after, only),
         cells: (rows) =>
           linkedPersonEmailCells(db, workspaceId, 'opportunity', rows, (row, personEmails) =>
             opportunityCells(row, personEmails, definitions),
@@ -152,7 +166,7 @@ export async function* streamExport(
       return
     case 'enquiries':
       yield* pageThrough({
-        read: (after) => repository.readEnquiries(db, workspaceId, after),
+        read: (after) => repository.readEnquiries(db, workspaceId, after, only),
         cells: (rows) =>
           linkedPersonEmailCells(db, workspaceId, 'enquiry', rows, (row, personEmails) =>
             enquiryCells(row, personEmails, definitions),
@@ -161,7 +175,7 @@ export async function* streamExport(
       return
     case 'partnerships':
       yield* pageThrough({
-        read: (after) => repository.readPartnerships(db, workspaceId, after),
+        read: (after) => repository.readPartnerships(db, workspaceId, after, only),
         cells: (rows) =>
           linkedPersonEmailCells(db, workspaceId, 'partnership', rows, (row, personEmails) =>
             partnershipCells(row, personEmails, definitions),
@@ -170,7 +184,7 @@ export async function* streamExport(
       return
     case 'raises':
       yield* pageThrough({
-        read: (after) => repository.readRaises(db, workspaceId, after),
+        read: (after) => repository.readRaises(db, workspaceId, after, only),
         cells: (rows) =>
           linkedPersonEmailCells(db, workspaceId, 'raise', rows, (row, personEmails) =>
             raiseCells(row, personEmails, definitions),

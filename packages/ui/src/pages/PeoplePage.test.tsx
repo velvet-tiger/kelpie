@@ -100,6 +100,7 @@ function job(overrides: Record<string, unknown>): Record<string, unknown> {
     created_at: '2026-12-03T00:00:00.000Z',
     started_at: null,
     finished_at: null,
+    download_url: null,
     ...overrides,
   }
 }

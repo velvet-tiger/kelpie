@@ -7,6 +7,7 @@ import {
   bulkIdFilter,
   bulkTermFilter,
   collectListIds,
+  customFieldsThrough,
   existingTargetIds,
   tagsThrough,
   targetNames,
@@ -81,6 +82,7 @@ export function createCompaniesModule(migrationsDirectory: string): KelpieModule
         capabilities: {
           remove: (actor, id) => service.remove(actor, id),
           tags: tagsThrough(service),
+          customFields: customFieldsThrough(service),
         },
       })
 

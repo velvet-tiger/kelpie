@@ -92,7 +92,7 @@ export function createHiringModule(migrationsDirectory: string): KelpieModule {
         },
       })
 
-      registerHiringBulkActions(context.bulkActions, hiring.candidates)
+      registerHiringBulkActions(context.bulkActions, hiring)
 
       return Promise.resolve()
     },

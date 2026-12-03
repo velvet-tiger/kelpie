@@ -229,6 +229,7 @@ describe('resolveRestScope', () => {
     expect(resolveRestScope('POST', '/v1/bulk-actions')).toBe('bulk_actions:read')
     expect(resolveRestScope('POST', '/v1/bulk-actions/preview')).toBe('bulk_actions:read')
     expect(resolveRestScope('POST', '/v1/bulk-actions/bjob_1/cancel')).toBe('bulk_actions:read')
+    expect(resolveRestScope('GET', '/v1/bulk-actions/bjob_1/download')).toBe('bulk_actions:read')
   })
 
   it('leaves bulk-action paths that no route serves unscoped', () => {
@@ -236,6 +237,7 @@ describe('resolveRestScope', () => {
     expect(resolveRestScope('PATCH', '/v1/bulk-actions/bjob_1')).toBeNull()
     expect(resolveRestScope('POST', '/v1/bulk-actions/bjob_1')).toBeNull()
     expect(resolveRestScope('GET', '/v1/bulk-actions/bjob_1/cancel')).toBeNull()
+    expect(resolveRestScope('POST', '/v1/bulk-actions/bjob_1/download')).toBeNull()
   })
 
   it('keeps the deletes of admin and config resources under write', () => {

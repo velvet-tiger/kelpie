@@ -9,6 +9,7 @@ import {
   bulkIdFilter,
   bulkTermFilter,
   collectListIds,
+  customFieldsThrough,
   existingTargetIds,
   ownerThrough,
   tagsThrough,
@@ -97,6 +98,7 @@ export function createEventsModule(migrationsDirectory: string): KelpieModule {
           remove: (actor, id) => events.remove(actor, id),
           tags: tagsThrough(events),
           owner: ownerThrough(events),
+          customFields: customFieldsThrough(events),
         },
       })
 

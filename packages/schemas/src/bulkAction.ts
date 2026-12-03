@@ -212,6 +212,12 @@ export interface BulkJob {
   readonly createdAt: Date
   readonly startedAt: Date | null
   readonly finishedAt: Date | null
+  /**
+   * The path of the job's file, such as the CSV of an export. Null until the
+   * job is `completed` or `completed_with_errors`, for an action that makes
+   * no file, and for anyone but the job's requester.
+   */
+  readonly downloadUrl: string | null
 }
 
 export const bulkJobSchema: z.ZodType<BulkJob, unknown> = z
@@ -232,6 +238,7 @@ export const bulkJobSchema: z.ZodType<BulkJob, unknown> = z
     created_at: timestampSchema,
     started_at: nullableTimestampSchema,
     finished_at: nullableTimestampSchema,
+    download_url: z.string().nullable(),
   })
   .transform(
     (wire): BulkJob => ({
@@ -256,5 +263,6 @@ export const bulkJobSchema: z.ZodType<BulkJob, unknown> = z
       createdAt: wire.created_at,
       startedAt: wire.started_at,
       finishedAt: wire.finished_at,
+      downloadUrl: wire.download_url,
     }),
   )
