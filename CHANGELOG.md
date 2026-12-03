@@ -46,6 +46,24 @@ While the major version is `0`, a minor bump may break the API.
   Opportunities, Partnerships, Raises, Events and Decisions lists get row
   selection, select all that match, an Actions menu from the catalog, a
   confirmation with the count, and the job's progress and failed records.
+- **Bulk actions, phase 2.** `@kelpie/server`, `@kelpie/schemas` and
+  `@kelpie/ui`. New actions: set a custom field (`core.set_custom_field`),
+  export a selection to CSV (`core.export`, admin only), invite people to an
+  Event (`events.invite`), add people as Candidates for a Role
+  (`hiring.add_candidate`), add people to a Company with a title
+  (`positions.add_to_company`), add a Plan item to each deal, opportunity,
+  partnership or raise (`plans.add_item`), and convert enquiries to Deals
+  (`enquiries.convert_to_deal`). A job now has `download_url`: for the
+  requester of a finished export, `GET /v1/bulk-actions/:id/download` streams
+  the CSV of the job's records, with the columns of the whole export. An
+  action can declare a `read` scope and a `download`, and a bulk target can
+  offer a `customFields` capability; `BulkActionDownload` and
+  `BulkCustomFieldsCapability` are exported from `@kelpie/server`. In the UI, a
+  Bulk jobs page under Tools lists jobs with a status filter, and one job shows
+  its failed records, Cancel and its file. A destructive action's confirmation
+  offers **Export these first** when the reader may export. The Role, Event,
+  Planning and List pages get row selection and the Actions menu; a List page
+  adds "Remove from this list".
 - **A shutdown signal for job handlers.** `@kelpie/server`. `JobContext`
   has an optional `shutdown` signal. It fires when the worker starts to stop,
   before shutdown waits for the handlers in flight. A long handler can stop at
