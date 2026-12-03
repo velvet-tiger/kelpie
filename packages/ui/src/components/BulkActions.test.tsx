@@ -821,6 +821,54 @@ describe('Export these first', () => {
     expect(screen.getByRole('region', { name: 'Export' })).toBeTruthy()
   })
 
+  it('keeps the export and its hold across Back and Continue', async () => {
+    const purge = catalogEntry(
+      'acme.purge',
+      'Purge',
+      {
+        type: 'object',
+        properties: { reason: { type: 'string', enum: ['spam', 'duplicate'] } },
+        required: ['reason'],
+        additionalProperties: false,
+      },
+      true,
+    )
+
+    setup({
+      list: catalogStub([EXPORT, purge]),
+      post: (path, body) =>
+        path === '/bulk-actions/preview'
+          ? { count: 2, over_limit: false }
+          : wireJob({ id: 'bjob_export', action: (body as Record<string, unknown>).action }),
+      get: () => wireJob({ id: 'bjob_export', action: 'core.export', status: 'running' }),
+    })
+
+    fireEvent.click(checkbox(PAGE_BOX))
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Purge' }))
+    fireEvent.change(screen.getByRole('combobox', { name: 'Reason' }), { target: { value: 'spam' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Export these first' }))
+    await screen.findByRole('region', { name: 'Export' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }))
+
+    // The same export is back, still holding Run, with its way out.
+    const run = (await screen.findByRole('button', { name: 'Run on 2 people' })) as HTMLButtonElement
+
+    expect(screen.getByRole('region', { name: 'Export' })).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Export these first' })).toBeNull()
+    expect(run.disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Go on without the file' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, go on without it' }))
+
+    await waitFor(() => {
+      expect(run.disabled).toBe(false)
+    })
+  })
+
   it('holds the delete until the reader says to go on without the file', async () => {
     setup({
       list: catalogStub([EXPORT, DELETE]),

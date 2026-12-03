@@ -25,11 +25,6 @@ export interface BulkActionsRoutesDependencies extends CredentialDependencies {
   readonly service: BulkActionsService
 }
 
-/**
- * The job as the wire shows it. The record ids stay on the server: they can
- * run to 10,000. `downloadUrl` is what `BulkActionsService.downloadUrl`
- * answers for the caller.
- */
 /** Each job's download URL for this caller, by job id, for a page of jobs. */
 export async function downloadUrlsOf(
   service: BulkActionsService,
@@ -41,6 +36,11 @@ export async function downloadUrlsOf(
   return new Map(urls)
 }
 
+/**
+ * The job as the wire shows it. The record ids stay on the server: they can
+ * run to 10,000. `downloadUrl` is what `BulkActionsService.downloadUrl`
+ * answers for the caller.
+ */
 export function jobResponse(job: BulkJobRecord, downloadUrl: string | null): Record<string, unknown> {
   return {
     id: job.id,

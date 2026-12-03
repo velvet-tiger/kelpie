@@ -46,6 +46,12 @@ export const TYPED_CONFIRM_THRESHOLD = 100
 /** The action that exports a selection, offered before a destructive one. */
 const EXPORT_ACTION = 'core.export'
 
+/** An export started before a destructive action, and where the reader is with its file. */
+interface ExportRun {
+  readonly jobId: string
+  readonly outcome: 'waiting' | 'saved' | 'waiving' | 'waived'
+}
+
 export interface RecordNoun {
   readonly one: string
   readonly many: string
@@ -458,7 +464,12 @@ function BulkActionPanel({
   // An export started from here holds Run until its file is saved, or until
   // the reader says to go on without it: the file is built when it is
   // downloaded, so after the delete it would hold nothing.
-  const [exportHeld, setExportHeld] = useState(false)
+  //
+  // The export's job and outcome live here, beside the hold they decide, so
+  // Back and Continue redraw the export panel as it was, release button
+  // included, rather than leaving Run held with no way to free it.
+  const [exportRun, setExportRun] = useState<ExportRun | undefined>(undefined)
+  const exportHeld = exportRun !== undefined && (exportRun.outcome === 'waiting' || exportRun.outcome === 'waiving')
   const create = useCreateBulkJob()
   const asked = paramsFromValues(fields, values)
   const params = asked === undefined ? undefined : { ...preset?.params, ...asked }
@@ -583,12 +594,8 @@ function BulkActionPanel({
                 <ExportFirst
                   targetType={targetType}
                   selection={request.selection}
-                  onHold={() => {
-                    setExportHeld(true)
-                  }}
-                  onRelease={() => {
-                    setExportHeld(false)
-                  }}
+                  run={exportRun}
+                  onChange={setExportRun}
                 />
               )}
               {needsTypedCount && (
@@ -741,27 +748,26 @@ function BulkJobProgress({
  *
  * The file is built from the records when it is downloaded, not when the
  * export runs. So from the start of the export until its file is saved, the
- * panel holds the destructive action (`onHold`). Saving the file, or saying
- * outright to go on without it, lets it run (`onRelease`).
+ * panel holds the destructive action. Saving the file, or saying outright
+ * to go on without it, lets it run.
  */
 function ExportFirst({
   targetType,
   selection,
-  onHold,
-  onRelease,
+  run,
+  onChange,
 }: {
   readonly targetType: BulkActionTargetType
   readonly selection: BulkActionInput['selection']
-  readonly onHold: () => void
-  readonly onRelease: () => void
+  /** The export started from this panel, if any. The panel holds Run while its outcome is open. */
+  readonly run: ExportRun | undefined
+  readonly onChange: (run: ExportRun) => void
 }): React.JSX.Element {
   const create = useCreateBulkJob()
-  const [jobId, setJobId] = useState<string | undefined>(undefined)
-  const [outcome, setOutcome] = useState<'waiting' | 'saved' | 'waiving' | 'waived'>('waiting')
-  const watched = useBulkJob(jobId)
+  const watched = useBulkJob(run?.jobId)
   const job = watched.record
 
-  if (jobId === undefined) {
+  if (run === undefined) {
     return (
       <div className="mt-2 text-ink">
         <button
@@ -771,8 +777,7 @@ function ExportFirst({
             create
               .runAsync({ targetType, action: EXPORT_ACTION, params: {}, selection })
               .then((started) => {
-                setJobId(started.id)
-                onHold()
+                onChange({ jobId: started.id, outcome: 'waiting' })
               })
               // The failure is shown from `create.error` below.
               .catch(() => undefined)
@@ -798,8 +803,7 @@ function ExportFirst({
           <BulkJobDownload
             job={job}
             onSaved={() => {
-              setOutcome('saved')
-              onRelease()
+              onChange({ jobId: run.jobId, outcome: 'saved' })
             }}
           />
         )}
@@ -808,27 +812,26 @@ function ExportFirst({
       <p className="text-ink-muted">
         The file shows the records as they are when you download it. Download it before you run this.
       </p>
-      {outcome === 'saved' && <p>The file is saved. You can run this now.</p>}
-      {outcome === 'waived' && <p>You chose to go on without the file.</p>}
-      {outcome === 'waiting' && (
+      {run.outcome === 'saved' && <p>The file is saved. You can run this now.</p>}
+      {run.outcome === 'waived' && <p>You chose to go on without the file.</p>}
+      {run.outcome === 'waiting' && (
         <button
           type="button"
           onClick={() => {
-            setOutcome('waiving')
+            onChange({ jobId: run.jobId, outcome: 'waiving' })
           }}
           className="font-medium text-ink-muted hover:text-ink hover:underline"
         >
           Go on without the file
         </button>
       )}
-      {outcome === 'waiving' && (
+      {run.outcome === 'waiving' && (
         <div className="flex flex-wrap items-center gap-2">
           <span>Run this without the exported file?</span>
           <button
             type="button"
             onClick={() => {
-              setOutcome('waived')
-              onRelease()
+              onChange({ jobId: run.jobId, outcome: 'waived' })
             }}
             className="font-medium text-danger hover:underline"
           >
@@ -837,7 +840,7 @@ function ExportFirst({
           <button
             type="button"
             onClick={() => {
-              setOutcome('waiting')
+              onChange({ jobId: run.jobId, outcome: 'waiting' })
             }}
             className="font-medium text-ink-muted hover:text-ink"
           >
