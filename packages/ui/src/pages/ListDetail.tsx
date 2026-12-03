@@ -20,7 +20,10 @@ import { useOpportunities } from '../api/resources/opportunities.ts'
 import { usePartnerships } from '../api/resources/partnerships.ts'
 import { usePeople } from '../api/resources/people.ts'
 import { useRaises } from '../api/resources/raises.ts'
+import { BulkActions } from '../components/BulkActions.tsx'
+import type { BulkActionPreset, RecordNoun } from '../components/BulkActions.tsx'
 import { Chip } from '../components/Chip.tsx'
+import { CardSelectionHeader, RowCheckbox } from '../components/DataTable.tsx'
 import { DeleteRecord } from '../components/DeleteRecord.tsx'
 import { EntitySearch } from '../components/EntitySearch.tsx'
 import type { SearchOption } from '../components/EntitySearch.tsx'
@@ -28,6 +31,7 @@ import { InlineEdit } from '../components/InlineEdit.tsx'
 import { Paginator } from '../components/Paginator.tsx'
 import { ErrorPanel, LoadingPanel, NotFoundPanel } from '../components/QueryState.tsx'
 import { SectionHeader } from '../components/SectionHeader.tsx'
+import { useBulkSelection } from '../lib/bulkSelection.ts'
 import { formatRelativeTime } from '../lib/dates.ts'
 import type { List, ListInput } from '@kelpie/schemas'
 
@@ -92,7 +96,7 @@ export function ListDetail(): React.JSX.Element {
 
       <ListStatsRow listId={record.id} />
 
-      <ListMembers listId={record.id} targetType={record.targetType} />
+      <ListMembers listId={record.id} listName={record.name} targetType={record.targetType} />
     </div>
   )
 }
@@ -193,16 +197,48 @@ function StatTile({
   )
 }
 
+/** The action that takes records off a list, fixed to this one on its page. */
+const REMOVE_FROM_LIST = 'core.remove_from_list'
+
+/** No filter: no list `GET` of a record type filters by list membership. */
+const NO_FILTER = {}
+
+/** How the action bar counts a list's records: "3 people selected". */
+const MEMBER_NOUNS: Readonly<Record<RecordTargetType, RecordNoun>> = {
+  person: { one: 'person', many: 'people' },
+  company: { one: 'company', many: 'companies' },
+  deal: { one: 'deal', many: 'deals' },
+  opportunity: { one: 'opportunity', many: 'opportunities' },
+  partnership: { one: 'partnership', many: 'partnerships' },
+  raise: { one: 'raise', many: 'raises' },
+  enquiry: { one: 'enquiry', many: 'enquiries' },
+  candidate: { one: 'candidate', many: 'candidates' },
+  event: { one: 'event', many: 'events' },
+  attendance: { one: 'attendance', many: 'attendances' },
+}
+
 function ListMembers({
   listId,
+  listName,
   targetType,
 }: {
   readonly listId: string
+  readonly listName: string
   readonly targetType: RecordTargetType
 }): React.JSX.Element {
   const members = useListMembers(listId)
   const addMember = useAddListMember()
   const [adding, setAdding] = useState(false)
+  // A bulk job runs on the records, so the selection holds their ids, not the memberships'.
+  const bulk = useBulkSelection({ filter: NO_FILTER })
+  const pageIds = members.records.map((member) => member.targetId)
+  const presets: Readonly<Record<string, BulkActionPreset>> = {
+    [REMOVE_FROM_LIST]: {
+      label: 'Remove from this list',
+      params: { list_id: listId },
+      choices: { list_id: listName },
+    },
+  }
 
   const attached = new Set(members.records.map((member) => member.targetId))
 
@@ -223,6 +259,18 @@ function ListMembers({
           setAdding((current) => !current)
         }}
         addLabel={`Add ${RECORD_TARGET_TYPE_LABELS[targetType].toLowerCase()}`}
+      />
+
+      {/* The record type's own actions, with "Remove from this list" among
+          them. "Select all that match" is not offered: it would select every
+          record of the type, since no filter narrows a type to one list. */}
+      <BulkActions
+        targetType={targetType}
+        selection={bulk}
+        pageIds={pageIds}
+        hasNextPage={false}
+        noun={MEMBER_NOUNS[targetType]}
+        presets={presets}
       />
 
       {adding && (
@@ -260,9 +308,20 @@ function ListMembers({
       ) : (
         <>
           <Paginator list={members} placement="top" />
+          {pageIds.length > 0 && (
+            <CardSelectionHeader ids={pageIds} isSelected={bulk.isSelected} onTogglePage={bulk.onTogglePage} />
+          )}
           <ul className="overflow-hidden rounded-md border border-border">
             {members.records.map((member) => (
-              <MemberRow key={member.id} listId={listId} member={member} />
+              <MemberRow
+                key={member.id}
+                listId={listId}
+                member={member}
+                selected={bulk.isSelected(member.targetId)}
+                onToggle={() => {
+                  bulk.onToggle(member.targetId)
+                }}
+              />
             ))}
           </ul>
         </>
@@ -276,15 +335,20 @@ function ListMembers({
 function MemberRow({
   listId,
   member,
+  selected,
+  onToggle,
 }: {
   readonly listId: string
   readonly member: ListMember
+  readonly selected: boolean
+  readonly onToggle: () => void
 }): React.JSX.Element {
   const remove = useRemoveListMember()
 
   return (
-    <li className="border-b border-border px-4 py-3 last:border-0">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    <li className={`border-b border-border px-4 py-3 last:border-0 ${selected ? 'bg-accent-soft/40' : ''}`}>
+      <div className="flex flex-wrap items-center gap-3">
+        <RowCheckbox label={member.targetName ?? member.targetId} checked={selected} onToggle={onToggle} />
         <Link
           to={detailPathFor(member.targetType, member.targetId)}
           className="text-left text-[13px] font-medium text-ink hover:text-accent"
@@ -296,7 +360,7 @@ function MemberRow({
           onClick={() => {
             remove.run({ listId, id: member.id })
           }}
-          className="text-[11px] font-medium text-danger hover:underline"
+          className="ml-auto text-[11px] font-medium text-danger hover:underline"
         >
           Remove
         </button>

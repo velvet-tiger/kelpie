@@ -44,8 +44,10 @@ import { useRaises } from '../api/resources/raises.ts'
 import { useRoles } from '../api/resources/roles.ts'
 import { ActivitiesPanel, LatestActivity } from '../components/ActivitiesPanel.tsx'
 import { AgentTasks } from '../components/AgentTasks.tsx'
+import { BulkActions } from '../components/BulkActions.tsx'
 import { Chip } from '../components/Chip.tsx'
 import type { ChipTone } from '../components/Chip.tsx'
+import { CardSelectionHeader, RowCheckbox } from '../components/DataTable.tsx'
 import { DecisionsPanel } from '../components/DecisionsPanel.tsx'
 import { DeleteRecord } from '../components/DeleteRecord.tsx'
 import { EntitySearch } from '../components/EntitySearch.tsx'
@@ -58,6 +60,7 @@ import { PlanAttention } from '../components/PlanAttention.tsx'
 import { PlanPanel } from '../components/PlanPanel.tsx'
 import { ErrorPanel, LoadingPanel, NotFoundPanel } from '../components/QueryState.tsx'
 import { RecordTabs } from '../components/RecordTabs.tsx'
+import { useBulkSelection } from '../lib/bulkSelection.ts'
 import type { RecordTabDescriptor } from '../components/RecordTabs.tsx'
 import { SectionHeader } from '../components/SectionHeader.tsx'
 import { SidebarField } from '../components/SidebarField.tsx'
@@ -420,6 +423,9 @@ function EventAttendees({ event }: { readonly event: CrmEvent }): React.JSX.Elem
   const directory = usePeople({ limit: 200 })
   const nameById = new Map(directory.records.map((person) => [person.id, person.name]))
   const registered = new Set(attendances.records.map((row) => row.personId))
+  // "All that match" is every attendance on this event, as the API filters them.
+  const bulk = useBulkSelection({ filter: { event_id: [event.id] } })
+  const pageIds = attendances.records.map((row) => row.id)
 
   function add(submitEvent: FormEvent): void {
     submitEvent.preventDefault()
@@ -436,6 +442,13 @@ function EventAttendees({ event }: { readonly event: CrmEvent }): React.JSX.Elem
   return (
     <section>
       <SectionHeader title="Attendees" />
+      <BulkActions
+        targetType="attendance"
+        selection={bulk}
+        pageIds={pageIds}
+        hasNextPage={attendances.hasNext}
+        noun={{ one: 'attendance', many: 'attendances' }}
+      />
       {createAttendance.error !== null && (
         <div className="mb-3">
           <ErrorPanel error={createAttendance.error} />
@@ -445,22 +458,31 @@ function EventAttendees({ event }: { readonly event: CrmEvent }): React.JSX.Elem
       {attendances.isLoading ? (
         <p className="text-[13px] text-ink-faint">Loading attendees…</p>
       ) : (
-        <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
-          {attendances.records.length === 0 && (
-            <li className="px-3 py-3 text-[13px] text-ink-faint">No attendees yet.</li>
+        <>
+          {pageIds.length > 0 && (
+            <CardSelectionHeader ids={pageIds} isSelected={bulk.isSelected} onTogglePage={bulk.onTogglePage} />
           )}
-          {attendances.records.map((row) => (
-            <AttendanceRow
-              key={row.id}
-              attendance={row}
-              personName={nameById.get(row.personId) ?? row.personId}
-              notesOpen={openNotesId === row.id}
-              onToggleNotes={() => {
-                setOpenNotesId((current) => (current === row.id ? null : row.id))
-              }}
-            />
-          ))}
-        </ul>
+          <ul className="divide-y divide-border overflow-hidden rounded-md border border-border">
+            {attendances.records.length === 0 && (
+              <li className="px-3 py-3 text-[13px] text-ink-faint">No attendees yet.</li>
+            )}
+            {attendances.records.map((row) => (
+              <AttendanceRow
+                key={row.id}
+                attendance={row}
+                personName={nameById.get(row.personId) ?? row.personId}
+                selected={bulk.isSelected(row.id)}
+                onToggle={() => {
+                  bulk.onToggle(row.id)
+                }}
+                notesOpen={openNotesId === row.id}
+                onToggleNotes={() => {
+                  setOpenNotesId((current) => (current === row.id ? null : row.id))
+                }}
+              />
+            ))}
+          </ul>
+        </>
       )}
       <form onSubmit={add} className="mt-3 flex flex-wrap items-end gap-2">
         <div className="min-w-[220px] flex-1">
@@ -494,11 +516,15 @@ function EventAttendees({ event }: { readonly event: CrmEvent }): React.JSX.Elem
 function AttendanceRow({
   attendance,
   personName,
+  selected,
+  onToggle,
   notesOpen,
   onToggleNotes,
 }: {
   readonly attendance: Attendance
   readonly personName: string
+  readonly selected: boolean
+  readonly onToggle: () => void
   readonly notesOpen: boolean
   readonly onToggleNotes: () => void
 }): React.JSX.Element {
@@ -507,8 +533,9 @@ function AttendanceRow({
   const error = updateAttendance.error ?? deleteAttendance.error
 
   return (
-    <li className="px-3 py-2">
+    <li className={`px-3 py-2 ${selected ? 'bg-accent-soft/40' : ''}`}>
       <div className="flex flex-wrap items-center gap-2">
+        <RowCheckbox label={personName} checked={selected} onToggle={onToggle} />
         <Link
           to={`/people/${attendance.personId}`}
           className="min-w-0 flex-1 text-[13px] font-medium text-accent hover:underline"

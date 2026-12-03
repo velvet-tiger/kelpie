@@ -264,8 +264,11 @@ export function DataTable<TRow>({
 /**
  * Ticks every row on screen. Indeterminate when only some are ticked, so a
  * click from that state ticks the rest rather than clearing what was chosen.
+ *
+ * Exported with `RowCheckbox` for pages whose rows are cards, not a table,
+ * so their selection looks and reads the same.
  */
-function PageCheckbox({
+export function PageCheckbox({
   ids,
   isSelected,
   onTogglePage,
@@ -364,14 +367,12 @@ function DataRow<TRow>({
             event.stopPropagation()
           }}
         >
-          <input
-            type="checkbox"
-            aria-label={`Select ${selection.rowLabel(row)}`}
+          <RowCheckbox
+            label={selection.rowLabel(row)}
             checked={selected}
-            onChange={() => {
+            onToggle={() => {
               selection.onToggle(rowId)
             }}
-            className="h-3.5 w-3.5 rounded border-border text-accent focus:ring-accent"
           />
         </td>
       )}
@@ -381,5 +382,47 @@ function DataRow<TRow>({
         </td>
       ))}
     </tr>
+  )
+}
+
+/** One row's box, labelled "Select <name>". */
+export function RowCheckbox({
+  label,
+  checked,
+  onToggle,
+}: {
+  readonly label: string
+  readonly checked: boolean
+  readonly onToggle: () => void
+}): React.JSX.Element {
+  return (
+    <input
+      type="checkbox"
+      aria-label={`Select ${label}`}
+      checked={checked}
+      onChange={onToggle}
+      className="h-3.5 w-3.5 rounded border-border text-accent focus:ring-accent"
+    />
+  )
+}
+
+/**
+ * The page box for a list drawn as cards: the same box as a table's header
+ * cell, with its words beside it.
+ */
+export function CardSelectionHeader({
+  ids,
+  isSelected,
+  onTogglePage,
+}: {
+  readonly ids: readonly string[]
+  readonly isSelected: (id: string) => boolean
+  readonly onTogglePage: (ids: readonly string[], selected: boolean) => void
+}): React.JSX.Element {
+  return (
+    <div className="mb-1.5 flex items-center gap-2 px-4 text-[11px] text-ink-muted">
+      <PageCheckbox ids={ids} isSelected={isSelected} onTogglePage={onTogglePage} />
+      <span aria-hidden>Select page</span>
+    </div>
   )
 }

@@ -12,7 +12,9 @@ import { useCreateNote, useDeleteNote, useUpdateNote } from '../api/resources/no
 import { useCreatePerson, usePeople } from '../api/resources/people.ts'
 import { useDeleteRole, useRole, useUpdateRole } from '../api/resources/roles.ts'
 import { AgentTasks } from '../components/AgentTasks.tsx'
+import { BulkActions } from '../components/BulkActions.tsx'
 import { Chip } from '../components/Chip.tsx'
+import { CardSelectionHeader, RowCheckbox } from '../components/DataTable.tsx'
 import { DeleteRecord } from '../components/DeleteRecord.tsx'
 import { EntitySearch } from '../components/EntitySearch.tsx'
 import { InlineEdit } from '../components/InlineEdit.tsx'
@@ -20,6 +22,7 @@ import { LinkedEventsPanel } from '../components/LinkedEventsPanel.tsx'
 import { Paginator } from '../components/Paginator.tsx'
 import { ErrorPanel, LoadingPanel, NotFoundPanel } from '../components/QueryState.tsx'
 import { SectionHeader } from '../components/SectionHeader.tsx'
+import { useBulkSelection } from '../lib/bulkSelection.ts'
 import {
   CandidateReferrerField,
   CandidateStageField,
@@ -166,6 +169,9 @@ function RoleCandidates({ role }: { readonly role: Role }): React.JSX.Element {
   const searchable = usePeople({ term: search.trim().length > 0 ? search.trim() : undefined })
 
   const attached = new Set(candidates.records.map((candidate) => candidate.personId))
+  // "All that match" is every candidate for this role, as the API filters them.
+  const bulk = useBulkSelection({ filter: { role_id: [role.id] } })
+  const pageIds = candidates.records.map((candidate) => candidate.id)
 
   function add(personId: string): void {
     if (attached.has(personId)) {
@@ -196,6 +202,14 @@ function RoleCandidates({ role }: { readonly role: Role }): React.JSX.Element {
           setAdding((current) => !current)
         }}
         addLabel="Add candidate"
+      />
+
+      <BulkActions
+        targetType="candidate"
+        selection={bulk}
+        pageIds={pageIds}
+        hasNextPage={candidates.hasNext}
+        noun={{ one: 'candidate', many: 'candidates' }}
       />
 
       {adding && (
@@ -253,11 +267,18 @@ function RoleCandidates({ role }: { readonly role: Role }): React.JSX.Element {
       ) : (
         <>
           <Paginator list={candidates} placement="top" />
+          {pageIds.length > 0 && (
+            <CardSelectionHeader ids={pageIds} isSelected={bulk.isSelected} onTogglePage={bulk.onTogglePage} />
+          )}
           <ul className="rounded-md border border-border">
             {candidates.records.map((candidate) => (
               <CandidateRow
                 key={candidate.id}
                 candidate={candidate}
+                selected={bulk.isSelected(candidate.id)}
+                onToggle={() => {
+                  bulk.onToggle(candidate.id)
+                }}
                 personName={names.nameFor(candidate.personId)}
                 referrerName={
                   candidate.referrerPersonId === null
@@ -279,12 +300,16 @@ function RoleCandidates({ role }: { readonly role: Role }): React.JSX.Element {
 
 function CandidateRow({
   candidate,
+  selected,
+  onToggle,
   personName,
   referrerName,
   note,
   noteResolved,
 }: {
   readonly candidate: Candidate
+  readonly selected: boolean
+  readonly onToggle: () => void
   readonly personName: string | undefined
   readonly referrerName: string | undefined
   readonly note: Note | undefined
@@ -293,17 +318,20 @@ function CandidateRow({
   const removeCandidate = useDeleteCandidate()
 
   return (
-    <li className="border-b border-border px-4 py-3.5 last:border-0">
+    <li className={`border-b border-border px-4 py-3.5 last:border-0 ${selected ? 'bg-accent-soft/40' : ''}`}>
       {/* On a phone the controls always take their own line under the name.
           Left to wrap, whether they fit beside it depends on the name length
           and on the stage field, so rows in one list came out different. */}
       <div className="flex flex-col gap-2 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between sm:gap-3">
-        <Link
-          to={`/people/${candidate.personId}`}
-          className="self-start text-left text-[13px] font-medium text-ink hover:text-accent"
-        >
-          {personName ?? candidate.personId}
-        </Link>
+        <div className="flex items-center gap-2 self-start">
+          <RowCheckbox label={personName ?? candidate.personId} checked={selected} onToggle={onToggle} />
+          <Link
+            to={`/people/${candidate.personId}`}
+            className="text-left text-[13px] font-medium text-ink hover:text-accent"
+          >
+            {personName ?? candidate.personId}
+          </Link>
+        </div>
         <div className="flex flex-wrap items-center gap-2">
           <AgentTasks
             targetType="candidate"

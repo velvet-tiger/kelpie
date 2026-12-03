@@ -20,12 +20,16 @@ import {
   usePlanItems,
 } from '../api/resources/planItems.ts'
 import { useRaises } from '../api/resources/raises.ts'
+import { BulkActions } from '../components/BulkActions.tsx'
 import { Chip } from '../components/Chip.tsx'
+import { CardSelectionHeader, RowCheckbox } from '../components/DataTable.tsx'
 import { PageHeader } from '../components/PageHeader.tsx'
 import { PlanTargetLink } from '../components/PlanAttention.tsx'
 import { Paginator } from '../components/Paginator.tsx'
 import { ErrorPanel, LoadingPanel } from '../components/QueryState.tsx'
 import { SegmentedControl } from '../components/SegmentedControl.tsx'
+import { useBulkSelection } from '../lib/bulkSelection.ts'
+import type { BulkSelectionController } from '../lib/bulkSelection.ts'
 import { formatDay } from '../lib/dates.ts'
 import { monthBounds, planStatusTone, todayIso } from '../lib/plan.ts'
 
@@ -80,6 +84,13 @@ export function PlanningPage(): React.JSX.Element {
       ? { ...typeQuery, ...monthBounds(month.year, month.month), limit: MAX_PAGE_SIZE }
       : typeQuery,
   )
+
+  // Selection is in the list view only, as on pages with a board. Its
+  // "all that match" is the type filter the list shows.
+  const bulk = useBulkSelection({
+    filter: typeFilter === 'all' ? {} : { target_type: typeFilter },
+    resetOn: [view],
+  })
 
   function shiftMonth(delta: number): void {
     setMonth((current) => {
@@ -157,6 +168,16 @@ export function PlanningPage(): React.JSX.Element {
         />
       )}
 
+      {view === 'list' && (
+        <BulkActions
+          targetType="plan_item"
+          selection={bulk}
+          pageIds={items.records.map((item) => item.id)}
+          hasNextPage={items.hasNext}
+          noun={{ one: 'plan item', many: 'plan items' }}
+        />
+      )}
+
       {view === 'calendar' && (
         <div className="mb-4 flex items-center gap-2">
           <button
@@ -192,7 +213,7 @@ export function PlanningPage(): React.JSX.Element {
       ) : view === 'list' ? (
         <>
           <Paginator list={items} placement="top" />
-          <PlanList items={items.records} targetNames={targets.nameById} />
+          <PlanList items={items.records} targetNames={targets.nameById} selection={bulk} />
         </>
       ) : (
         <PlanCalendar year={month.year} month={month.month} items={items.records} />
@@ -400,9 +421,11 @@ function AddPlanItemForm({
 function PlanList({
   items,
   targetNames,
+  selection,
 }: {
   readonly items: readonly PlanItem[]
   readonly targetNames: ReadonlyMap<string, string>
+  readonly selection: BulkSelectionController
 }): React.JSX.Element {
   const members = useMembers()
 
@@ -411,31 +434,49 @@ function PlanList({
   }
 
   return (
-    <ul className="overflow-hidden rounded-md border border-border">
-      {items.map((item) => (
-        <li
-          key={item.id}
-          className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border px-4 py-2.5 last:border-0"
-        >
-          <time
-            dateTime={item.date}
-            className="w-[120px] shrink-0 text-[12px] font-medium text-ink tabular-nums"
+    <>
+      <CardSelectionHeader
+        ids={items.map((item) => item.id)}
+        isSelected={selection.isSelected}
+        onTogglePage={selection.onTogglePage}
+      />
+      <ul className="overflow-hidden rounded-md border border-border">
+        {items.map((item) => (
+          <li
+            key={item.id}
+            className={`flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-border px-4 py-2.5 last:border-0 ${
+              selection.isSelected(item.id) ? 'bg-accent-soft/40' : ''
+            }`}
           >
-            {formatDay(item.date)}
-          </time>
-          <div className="min-w-0 flex-1">
-            <div className="text-[13px] font-medium text-ink">{item.title}</div>
-            <PlanTargetLink item={item} targetNames={targetNames} />
-          </div>
-          {item.ownerId !== null && (
-            <span className="text-[12px] text-ink-muted">
-              {members.nameById.get(item.ownerId) ?? 'Unknown'}
+            <span className="self-center">
+              <RowCheckbox
+                label={item.title}
+                checked={selection.isSelected(item.id)}
+                onToggle={() => {
+                  selection.onToggle(item.id)
+                }}
+              />
             </span>
-          )}
-          <Chip tone={planStatusTone(item.status)}>{PLAN_ITEM_STATUS_LABELS[item.status]}</Chip>
-        </li>
-      ))}
-    </ul>
+            <time
+              dateTime={item.date}
+              className="w-[120px] shrink-0 text-[12px] font-medium text-ink tabular-nums"
+            >
+              {formatDay(item.date)}
+            </time>
+            <div className="min-w-0 flex-1">
+              <div className="text-[13px] font-medium text-ink">{item.title}</div>
+              <PlanTargetLink item={item} targetNames={targetNames} />
+            </div>
+            {item.ownerId !== null && (
+              <span className="text-[12px] text-ink-muted">
+                {members.nameById.get(item.ownerId) ?? 'Unknown'}
+              </span>
+            )}
+            <Chip tone={planStatusTone(item.status)}>{PLAN_ITEM_STATUS_LABELS[item.status]}</Chip>
+          </li>
+        ))}
+      </ul>
+    </>
   )
 }
 
