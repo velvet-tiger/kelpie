@@ -807,12 +807,13 @@ describe.skipIf(connectionString === undefined)('bulk actions', () => {
   })
 
   describe('over MCP', () => {
-    it('registers six tools, each needing bulk_actions:read', () => {
+    it('registers seven tools, each needing bulk_actions:read', () => {
       const tools = harness.contributions.mcpTools.filter((tool) => tool.name.startsWith('bulk_actions_'))
 
       expect(tools.map((tool) => tool.name).sort()).toEqual([
         'bulk_actions_cancel',
         'bulk_actions_catalog',
+        'bulk_actions_download',
         'bulk_actions_get',
         'bulk_actions_list',
         'bulk_actions_preview',
@@ -851,6 +852,29 @@ describe.skipIf(connectionString === undefined)('bulk actions', () => {
       await harness.runQueuedJobs()
       const read = await callTool(writer, 'bulk_actions_get', { id: started.payload.id })
       expect(read.payload.status).toBe('completed')
+    })
+
+    it('reads an export\'s file with bulk_actions_download, for the requester alone', async () => {
+      const ada = await createPerson('Ada')
+      const exporter = await workspaceKey(['bulk_actions:read', 'people:read', 'import_export:read'])
+      const other = await workspaceKey(['bulk_actions:read', 'people:read', 'import_export:read'])
+
+      const started = await callTool(exporter, 'bulk_actions_run', {
+        target_type: 'person',
+        action: 'core.export',
+        params: {},
+        selection: { ids: [ada] },
+      })
+      expect(started.isError).toBe(false)
+
+      await harness.runQueuedJobs()
+
+      const file = await callTool(exporter, 'bulk_actions_download', { id: started.payload.id })
+      expect(file.isError).toBe(false)
+      expect(file.payload.file_name).toBe('kelpie-people-selection.csv')
+      expect(String(file.payload.content)).toContain('Ada')
+
+      expect((await callTool(other, 'bulk_actions_download', { id: started.payload.id })).isError).toBe(true)
     })
   })
 

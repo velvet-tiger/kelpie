@@ -16,6 +16,13 @@ const addItemParams = createBody
 
 type AddItemParams = z.infer<typeof addItemParams>
 
+/**
+ * The pipelines `plans.add_item` covers. Enquiries and events take plan items
+ * one at a time, but the bulk action is for the four sales and partner
+ * pipelines only.
+ */
+const ADD_ITEM_TARGET_TYPES = ['deal', 'opportunity', 'partnership', 'raise'] as const satisfies readonly PlanItemTargetType[]
+
 function isPlanItemTargetType(targetType: BulkActionTargetType): targetType is PlanItemTargetType {
   return PLAN_ITEM_TARGET_TYPES.some((planTarget) => planTarget === targetType)
 }
@@ -96,7 +103,7 @@ export function registerPlansBulkActions(registry: BulkActionRegistry, db: Query
   registry.action<AddItemParams>({
     key: 'plans.add_item',
     label: 'Add a plan item',
-    targetTypes: PLAN_ITEM_TARGET_TYPES,
+    targetTypes: ADD_ITEM_TARGET_TYPES,
     params: addItemParams,
     scope: 'write',
     extraScopes: ['plan_items:write'],

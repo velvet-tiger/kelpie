@@ -30,6 +30,17 @@ export interface BulkActionsRoutesDependencies extends CredentialDependencies {
  * run to 10,000. `downloadUrl` is what `BulkActionsService.downloadUrl`
  * answers for the caller.
  */
+/** Each job's download URL for this caller, by job id, for a page of jobs. */
+export async function downloadUrlsOf(
+  service: BulkActionsService,
+  actor: Actor,
+  jobs: readonly BulkJobRecord[],
+): Promise<ReadonlyMap<string, string | null>> {
+  const urls = await Promise.all(jobs.map(async (job) => [job.id, await service.downloadUrl(actor, job)] as const))
+
+  return new Map(urls)
+}
+
 export function jobResponse(job: BulkJobRecord, downloadUrl: string | null): Record<string, unknown> {
   return {
     id: job.id,
@@ -151,7 +162,7 @@ export function mountBulkActionsRoutes(
     const actor = await requireActor(context)
     const job = await dependencies.service.create(actor, body, readIdempotencyKey(context))
 
-    return context.json(jobResponse(job, dependencies.service.downloadUrl(actor, job)), 202)
+    return context.json(jobResponse(job, await dependencies.service.downloadUrl(actor, job)), 202)
   })
 
   router.get('/bulk-actions', async (context) => {
@@ -162,21 +173,23 @@ export function mountBulkActionsRoutes(
       readListParameters(context),
     )
 
-    return context.json(pageBody(page, (job) => jobResponse(job, dependencies.service.downloadUrl(actor, job))))
+    const urls = await downloadUrlsOf(dependencies.service, actor, page.items)
+
+    return context.json(pageBody(page, (job) => jobResponse(job, urls.get(job.id) ?? null)))
   })
 
   router.get('/bulk-actions/:id', async (context) => {
     const actor = await requireActor(context)
     const job = await dependencies.service.get(actor, context.req.param('id'))
 
-    return context.json(jobResponse(job, dependencies.service.downloadUrl(actor, job)))
+    return context.json(jobResponse(job, await dependencies.service.downloadUrl(actor, job)))
   })
 
   router.post('/bulk-actions/:id/cancel', async (context) => {
     const actor = await requireActor(context)
     const job = await dependencies.service.cancel(actor, context.req.param('id'))
 
-    return context.json(jobResponse(job, dependencies.service.downloadUrl(actor, job)))
+    return context.json(jobResponse(job, await dependencies.service.downloadUrl(actor, job)))
   })
 
   /**

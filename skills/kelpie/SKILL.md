@@ -94,7 +94,7 @@ The `bulk_actions_*` tools run one action over many records of one type, as a ba
 - Follow the job with `bulk_actions_get`. Tell the user how many records succeeded, were skipped and failed, and the reasons for the failures.
 - `decisions.confirm` is for a member in the app. You cannot run it.
 - `positions.add_to_company` puts the title on a new Position. Never write a title onto a person.
-- `core.export` is for an admin. The finished job's `download_url` is a CSV that only the credential which started the job can download.
+- `core.export` is for an admin. The finished job's `download_url` is a CSV that only the credential which started the job can download. Over MCP, read it with `bulk_actions_download`. The file is built when it is read, so export before you delete, and read the file before the delete runs.
 
 ## Common tasks
 

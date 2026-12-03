@@ -208,13 +208,28 @@ const RESOURCE_CACHE_NAMES: Readonly<Record<BulkActionTargetType, string>> = {
  */
 const ALSO_CHANGED = ['activities', 'lists', 'tags', 'dashboard'] as const
 
-/** Refreshes every cached read a finished job on this type may have made stale. */
-export function useRefreshAfterBulkJob(): (targetType: BulkActionTargetType) => void {
+/**
+ * The records of other types an action creates, by action key, as cache
+ * names. Their pages read them in lists of their own: a Company's Positions,
+ * an Event's Attendances, a Role's Candidates, the Planning page, Deals.
+ */
+const ACTION_CREATES: Readonly<Record<string, readonly string[]>> = {
+  'events.invite': ['attendances', 'events'],
+  'hiring.add_candidate': ['candidates', 'roles'],
+  'positions.add_to_company': ['positions', 'companies'],
+  'plans.add_item': ['planItems'],
+  'enquiries.convert_to_deal': ['deals'],
+}
+
+/** Refreshes every cached read a finished job of this action on this type may have made stale. */
+export function useRefreshAfterBulkJob(): (targetType: BulkActionTargetType, actionKey: string) => void {
   const cache = useQueryClient()
 
   return useCallback(
-    (targetType: BulkActionTargetType) => {
-      for (const name of [RESOURCE_CACHE_NAMES[targetType], ...ALSO_CHANGED]) {
+    (targetType: BulkActionTargetType, actionKey: string) => {
+      const created = ACTION_CREATES[actionKey] ?? []
+
+      for (const name of [RESOURCE_CACHE_NAMES[targetType], ...ALSO_CHANGED, ...created]) {
         void cache.invalidateQueries({ queryKey: [name] })
       }
     },

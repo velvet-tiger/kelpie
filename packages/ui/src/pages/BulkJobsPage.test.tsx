@@ -133,7 +133,7 @@ describe('BulkJobsPage', () => {
     expect(link.getAttribute('href')).toBe('/bulk-jobs/bjob_1')
     expect(within(row).getByText('Person')).toBeTruthy()
     expect(within(row).getByText('Done, with some failures')).toBeTruthy()
-    expect(within(row).getByText('3 of 3 · 1 changed · 1 skipped · 1 failed')).toBeTruthy()
+    expect(within(row).getByText('3 of 3 · 1 succeeded · 1 skipped · 1 failed')).toBeTruthy()
   })
 
   it('asks the API for one status when the filter is set', async () => {

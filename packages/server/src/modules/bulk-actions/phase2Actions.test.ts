@@ -292,6 +292,31 @@ describe.skipIf(connectionString === undefined)('phase 2 bulk actions', () => {
       expect((await client.send('GET', `/v1/bulk-actions/bjob_missing/download`, { cookie: acme.cookie })).status).toBe(404)
     })
 
+    it('shows no file to a requester who is no longer an admin', async () => {
+      const ada = await person('Ada')
+      const cookie = await addMember('admin@example.com')
+      const members = await readAll(`/v1/workspaces/${acme.workspaceId}/members`)
+      const memberId = readString(members.find((member) => member.email === 'admin@example.com') ?? {}, 'id')
+      const setRole = async (role: string): Promise<void> => {
+        const response = await client.send('PATCH', `/v1/workspaces/${acme.workspaceId}/members/${memberId}`, {
+          cookie: acme.cookie,
+          body: { role },
+        })
+        expect(response.status).toBe(200)
+      }
+
+      await setRole('admin')
+
+      const job = await run('person', 'core.export', {}, [ada], { cookie })
+      expect(job.download_url).not.toBeNull()
+
+      await setRole('member')
+
+      const after = await read(`/v1/bulk-actions/${String(job.id)}`, { cookie })
+      expect(after.download_url).toBeNull()
+      expect((await client.send('GET', `/v1/bulk-actions/${String(job.id)}/download`, { cookie })).status).toBe(404)
+    })
+
     it('needs import_export:read and the type\'s read scope, but no write scope', async () => {
       const ada = await person('Ada')
       const reader = await workspaceKey(['bulk_actions:read', 'people:read', 'import_export:read'])
@@ -420,6 +445,12 @@ describe.skipIf(connectionString === undefined)('phase 2 bulk actions', () => {
       expect((await request('deal', 'plans.add_item', { title: 'Call', date: '2027-01-10' }, [deal], { bearer: deals })).status).toBe(403)
       expect(await catalogKeys('opportunity', { cookie: acme.cookie })).toContain('plans.add_item')
       expect(await catalogKeys('person', { cookie: acme.cookie })).not.toContain('plans.add_item')
+      // Enquiries and events take plan items one at a time, not through this action.
+      expect(await catalogKeys('enquiry', { cookie: acme.cookie })).not.toContain('plans.add_item')
+      expect(await catalogKeys('event', { cookie: acme.cookie })).not.toContain('plans.add_item')
+      for (const type of ['deal', 'opportunity', 'partnership', 'raise']) {
+        expect(await catalogKeys(type, { cookie: acme.cookie })).toContain('plans.add_item')
+      }
     })
   })
 

@@ -55,7 +55,8 @@ While the major version is `0`, a minor bump may break the API.
   partnership or raise (`plans.add_item`), and convert enquiries to Deals
   (`enquiries.convert_to_deal`). A job now has `download_url`: for the
   requester of a finished export, `GET /v1/bulk-actions/:id/download` streams
-  the CSV of the job's records, with the columns of the whole export. An
+  the CSV of the job's records, with the columns of the whole export, built
+  when it is read; the MCP tool `bulk_actions_download` reads it as text. An
   action can declare a `read` scope and a `download`, and a bulk target can
   offer a `customFields` capability; `BulkActionDownload` and
   `BulkCustomFieldsCapability` are exported from `@kelpie/server`. In the UI, a

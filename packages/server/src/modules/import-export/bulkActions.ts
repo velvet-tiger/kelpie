@@ -18,8 +18,21 @@ import type { ImportExportService } from './service.ts'
  * the record type's read scope, but no write scope: it changes no record.
  */
 
-/** The record types a bulk export covers, with the export each one reads. */
-const EXPORT_OBJECT_OF: Readonly<Partial<Record<BulkActionTargetType, ExportObject>>> = {
+/** The record types a bulk export covers. */
+const EXPORTABLE_TYPES = [
+  'person',
+  'company',
+  'deal',
+  'opportunity',
+  'enquiry',
+  'partnership',
+  'raise',
+] as const satisfies readonly BulkActionTargetType[]
+
+type ExportableType = (typeof EXPORTABLE_TYPES)[number]
+
+/** The export each exportable type reads. */
+const EXPORT_OBJECT_OF: Readonly<Record<ExportableType, ExportObject>> = {
   person: 'people',
   company: 'companies',
   deal: 'deals',
@@ -29,19 +42,19 @@ const EXPORT_OBJECT_OF: Readonly<Partial<Record<BulkActionTargetType, ExportObje
   raise: 'raises',
 }
 
-const EXPORTABLE_TYPES = Object.keys(EXPORT_OBJECT_OF) as BulkActionTargetType[]
+function isExportable(targetType: BulkActionTargetType): targetType is ExportableType {
+  return EXPORTABLE_TYPES.some((exportable) => exportable === targetType)
+}
 
 /** The file name of an export, as `GET /v1/export/{object}.csv` names it. */
 const DOWNLOAD_PREFIX = 'kelpie'
 
 function exportObjectOf(targetType: BulkActionTargetType): ExportObject {
-  const object = EXPORT_OBJECT_OF[targetType]
-
-  if (object === undefined) {
+  if (!isExportable(targetType)) {
     throw new Error(`"${targetType}" records have no export`)
   }
 
-  return object
+  return EXPORT_OBJECT_OF[targetType]
 }
 
 export function registerImportExportBulkActions(registry: BulkActionRegistry, service: ImportExportService): void {

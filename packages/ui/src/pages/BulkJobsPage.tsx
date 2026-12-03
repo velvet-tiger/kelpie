@@ -78,7 +78,7 @@ export function BulkJobsPage(): React.JSX.Element {
       key: 'counts',
       header: 'Counts',
       render: (job) =>
-        `${job.processedCount.toLocaleString()} of ${job.totalCount.toLocaleString()} · ${job.succeededCount.toLocaleString()} changed · ${job.skippedCount.toLocaleString()} skipped · ${job.failedCount.toLocaleString()} failed`,
+        `${job.processedCount.toLocaleString()} of ${job.totalCount.toLocaleString()} · ${job.succeededCount.toLocaleString()} succeeded · ${job.skippedCount.toLocaleString()} skipped · ${job.failedCount.toLocaleString()} failed`,
     },
     { key: 'created', header: 'Created', render: (job) => formatDateTime(job.createdAt, timezone) },
   ]
@@ -169,7 +169,8 @@ export function BulkJobDetail(): React.JSX.Element {
             <ActionLabel job={job} />
           </h1>
           <p className="mt-1 text-[12px] text-ink-muted">
-            {TYPE_LABELS[job.targetType]} records · started {formatDateTime(job.createdAt, timezone)}
+            {TYPE_LABELS[job.targetType]} records · created {formatDateTime(job.createdAt, timezone)}
+            {job.startedAt !== null && ` · started ${formatDateTime(job.startedAt, timezone)}`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

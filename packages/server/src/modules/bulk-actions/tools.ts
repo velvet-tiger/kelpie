@@ -1,10 +1,13 @@
 import { bulkActionRequestSchema, bulkPreviewRequestSchema } from '@kelpie/schemas'
 import { z } from 'zod'
 
+import { AppError } from '../../lib/errors.ts'
+
 import type { McpToolRegistry } from '../../runtime/module.ts'
 import { idArg, listWindowShape, pageResult, toListQuery } from '../crudTools.ts'
 import {
   catalogEntryResponse,
+  downloadUrlsOf,
   idempotencyKeyArg,
   jobResponse,
   jobStatusArg,
@@ -49,6 +52,34 @@ const SELECTION_HELP =
   'selection is either { ids: [...] } or { filter: {...}, except_ids?: [...] }. ' +
   'A filter takes the same keys as the record type\'s list tool, without cursor, ' +
   'limit or sort.'
+
+/**
+ * How much of a job's file `bulk_actions_download` will inline, as
+ * `export_csv` limits a whole export: a tool result is read into a model's
+ * context. Over the limit the tool refuses rather than truncating, since half
+ * a CSV looks like a whole one.
+ */
+export const MAX_INLINE_DOWNLOAD_BYTES = 256 * 1024
+
+async function collectInline(lines: AsyncIterable<string>, jobId: string): Promise<string> {
+  const parts: string[] = []
+  let bytes = 0
+
+  for await (const line of lines) {
+    bytes += Buffer.byteLength(line, 'utf8')
+
+    if (bytes > MAX_INLINE_DOWNLOAD_BYTES) {
+      throw AppError.validationFailed(
+        `That file is over ${String(MAX_INLINE_DOWNLOAD_BYTES / 1024)} KB, which is more than a tool result should carry`,
+        [{ field: 'id', message: `Download it from GET /v1/bulk-actions/${jobId}/download with the same API key` }],
+      )
+    }
+
+    parts.push(line)
+  }
+
+  return parts.join('')
+}
 
 export function registerBulkActionsTools(mcp: McpToolRegistry, service: BulkActionsService): void {
   mcp.tool({
@@ -96,7 +127,7 @@ export function registerBulkActionsTools(mcp: McpToolRegistry, service: BulkActi
 
       const job = await service.create(actor, request, idempotencyKey)
 
-      return jobResponse(job, service.downloadUrl(actor, job))
+      return jobResponse(job, await service.downloadUrl(actor, job))
     },
   })
 
@@ -110,7 +141,7 @@ export function registerBulkActionsTools(mcp: McpToolRegistry, service: BulkActi
     invoke: async (args, actor) => {
       const job = await service.get(actor, args.id)
 
-      return jobResponse(job, service.downloadUrl(actor, job))
+      return jobResponse(job, await service.downloadUrl(actor, job))
     },
   })
 
@@ -121,10 +152,12 @@ export function registerBulkActionsTools(mcp: McpToolRegistry, service: BulkActi
       'sees every job. Cursor paged. Mirrors GET /v1/bulk-actions.',
     scope: 'bulk_actions:read',
     inputSchema: listArgs,
-    invoke: async (args, actor) =>
-      pageResult(await service.list(actor, { status: args.status }, toListQuery(args)), (job) =>
-        jobResponse(job, service.downloadUrl(actor, job)),
-      ),
+    invoke: async (args, actor) => {
+      const page = await service.list(actor, { status: args.status }, toListQuery(args))
+      const urls = await downloadUrlsOf(service, actor, page.items)
+
+      return pageResult(page, (job) => jobResponse(job, urls.get(job.id) ?? null))
+    },
   })
 
   mcp.tool({
@@ -138,7 +171,28 @@ export function registerBulkActionsTools(mcp: McpToolRegistry, service: BulkActi
     invoke: async (args, actor) => {
       const job = await service.cancel(actor, args.id)
 
-      return jobResponse(job, service.downloadUrl(actor, job))
+      return jobResponse(job, await service.downloadUrl(actor, job))
+    },
+  })
+
+  mcp.tool({
+    name: 'bulk_actions_download',
+    description:
+      'Read the file a finished bulk job made, such as the CSV of an export, as text. ' +
+      'Only the person or key that started the job can read it, and only while they ' +
+      'could still run the action. The file is built now, so it shows the records as ' +
+      'they are at this moment. Refuses a file too large to sit in a tool result. ' +
+      'Mirrors GET /v1/bulk-actions/{id}/download.',
+    scope: 'bulk_actions:read',
+    inputSchema: jobArgs,
+    invoke: async (args, actor) => {
+      const file = await service.download(actor, args.id)
+
+      return {
+        file_name: file.fileName,
+        content_type: file.contentType,
+        content: await collectInline(file.lines, args.id),
+      }
     },
   })
 }

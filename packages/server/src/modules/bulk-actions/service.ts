@@ -102,9 +102,10 @@ export interface BulkActionsService {
   cancel(actor: Actor, id: string): Promise<BulkJobRecord>
   /**
    * The path of the job's file for this caller, or null: the job has not
-   * finished, its action offers no file, or the caller did not request it.
+   * finished, its action offers no file, or the caller may not download it
+   * now. The rule is `download`'s, so a URL shown is a URL that answers.
    */
-  downloadUrl(actor: Actor, job: BulkJobRecord): string | null
+  downloadUrl(actor: Actor, job: BulkJobRecord): Promise<string | null>
   /**
    * The job's file, built now from its records.
    *
@@ -133,6 +134,32 @@ function isDownloadable(status: string): boolean {
 
 export function createBulkActionsService(dependencies: BulkActionsDependencies): BulkActionsService {
   const { registry, entitlements } = dependencies
+
+  /**
+   * The job's target and download when this caller may have its file now.
+   *
+   * The file holds the records themselves, so it goes to the requester
+   * alone, and only while they could run the action now: still in the role,
+   * still holding the scopes, with both modules on. Anyone else learns
+   * nothing about the job, not even that it exists.
+   */
+  async function downloadable(
+    actor: Actor,
+    job: BulkJobRecord,
+  ): Promise<{ readonly target: BulkActionTarget; readonly download: NonNullable<BulkAction['download']> } | undefined> {
+    const workspaceId = requireWorkspaceId(actor)
+    const target = registry.findTarget(job.targetType)
+    const action = registry.findAction(job.actionKey)
+    const download = action?.download
+
+    if (target === undefined || action === undefined || download === undefined) return undefined
+    if (job.requestedBy !== requesterKey(actor) || !canReadJob(registry, actor, job)) return undefined
+    if (refusalFor(actor, target, action) !== null) return undefined
+    if (!(await moduleEnabled(entitlements, workspaceId, target))) return undefined
+    if (!(await moduleEnabled(entitlements, workspaceId, action))) return undefined
+
+    return { target, download }
+  }
 
   async function requireReadable(actor: Actor, id: string): Promise<BulkJobRecord> {
     const job = await repository.findJob(dependencies.db, requireWorkspaceId(actor), id)
@@ -418,32 +445,22 @@ export function createBulkActionsService(dependencies: BulkActionsDependencies):
       return requireReadable(actor, id)
     },
 
-    downloadUrl(actor, job) {
-      const action = registry.findAction(job.actionKey)
+    async downloadUrl(actor, job) {
+      if (!isDownloadable(job.status)) return null
 
-      if (action?.download === undefined || !isDownloadable(job.status) || job.requestedBy !== requesterKey(actor)) {
-        return null
-      }
+      const allowed = await downloadable(actor, job)
 
-      return `/v1/bulk-actions/${job.id}/download`
+      return allowed === undefined ? null : `/v1/bulk-actions/${job.id}/download`
     },
 
     async download(actor, id) {
       const workspaceId = requireWorkspaceId(actor)
       const job = await repository.findJob(dependencies.db, workspaceId, id)
-      const target = job === undefined ? undefined : registry.findTarget(job.targetType)
-      const action = job === undefined ? undefined : registry.findAction(job.actionKey)
-      const download = action?.download
-      const gone = AppError.notFound('Bulk job not found')
+      const allowed = job === undefined ? undefined : await downloadable(actor, job)
 
-      // The file holds the records themselves, so it goes to the requester
-      // alone, and only while they could run the action now. Anyone else
-      // learns nothing about the job, not even that it exists.
-      if (job === undefined || target === undefined || action === undefined || download === undefined) throw gone
-      if (job.requestedBy !== requesterKey(actor) || !canReadJob(registry, actor, job)) throw gone
-      if (!(await moduleEnabled(entitlements, workspaceId, target))) throw gone
-      if (!(await moduleEnabled(entitlements, workspaceId, action))) throw gone
-      if (refusalFor(actor, target, action) !== null) throw gone
+      if (job === undefined || allowed === undefined) throw AppError.notFound('Bulk job not found')
+
+      const { target, download } = allowed
 
       if (!isDownloadable(job.status)) {
         throw AppError.conflict(`There is no file yet: this job is ${job.status}`)

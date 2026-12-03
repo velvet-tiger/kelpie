@@ -117,7 +117,7 @@ To build or register a receiver — what works, the dispatch contract, and the R
 
 ## Bulk actions
 
-Six tools change many records of one type at once, as a background job:
+Seven tools change many records of one type at once, as a background job, and read the file a job made:
 
 | Tool | What it does |
 | --- | --- |
@@ -127,6 +127,7 @@ Six tools change many records of one type at once, as a background job:
 | `bulk_actions_get` | Reads a job: its status, its counts and the records it failed on |
 | `bulk_actions_list` | Lists the jobs this connection may read, newest first |
 | `bulk_actions_cancel` | Stops a job before its next batch of 100 records. Needs the scopes that starting the job needs |
+| `bulk_actions_download` | Reads the file a finished job made, such as the CSV of a `core.export` job, as text. Only the connection that started the job can read it. The file is built when it is read, so it shows the records as they are then. A file over 256 KB is refused; download it from `GET /v1/bulk-actions/{id}/download` instead |
 
 Every tool needs the `bulk_actions:read` scope. A job also needs the type's read scope and the scope a single change needs on that type, such as `people:read` and `people:delete` to delete people. An action that creates a record of another type, such as `positions.add_to_company`, also needs that type's write scope. A preview without an action needs only the read scope. A job can change up to 10,000 records, and it cannot be undone. A connection may have 5 jobs queued or running at once. Approving the same client again stops its running jobs at their next batch.
 

@@ -798,15 +798,61 @@ describe('Export these first', () => {
       selection: { ids: ['per_1', 'per_2'] },
     })
 
+    // The file is built when it is downloaded, so the delete waits for it.
+    const run = screen.getByRole('button', { name: 'Run on 2 people' }) as HTMLButtonElement
+
+    expect(run.disabled).toBe(true)
+    expect(screen.getByText(/The file shows the records as they are when you download it/)).toBeTruthy()
+
     const download = await screen.findByRole('button', { name: 'Download CSV' }, { timeout: 4000 })
+
+    // Finished but not saved: still held.
+    expect(run.disabled).toBe(true)
 
     fireEvent.click(download)
 
     await waitFor(() => {
       expect(texts).toEqual(['/bulk-actions/bjob_export/download'])
     })
-    // The delete is still there to run once the file is saved.
-    expect(screen.getByRole('button', { name: 'Run on 2 people' })).toBeTruthy()
+    await waitFor(() => {
+      expect(run.disabled).toBe(false)
+    })
+    // The export panel is still there beside the confirmation.
+    expect(screen.getByRole('region', { name: 'Export' })).toBeTruthy()
+  })
+
+  it('holds the delete until the reader says to go on without the file', async () => {
+    setup({
+      list: catalogStub([EXPORT, DELETE]),
+      post: (path, body) =>
+        path === '/bulk-actions/preview'
+          ? { count: 2, over_limit: false }
+          : wireJob({ id: 'bjob_export', action: (body as Record<string, unknown>).action }),
+      get: () => wireJob({ id: 'bjob_export', action: 'core.export', status: 'running' }),
+    })
+
+    fireEvent.click(checkbox(PAGE_BOX))
+    fireEvent.click(await screen.findByRole('button', { name: 'Actions' }))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Delete' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Export these first' }))
+
+    const run = screen.getByRole('button', { name: 'Run on 2 people' }) as HTMLButtonElement
+
+    await screen.findByRole('region', { name: 'Export' })
+    expect(run.disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Go on without the file' }))
+    // One click is not enough: the reader confirms.
+    expect(run.disabled).toBe(true)
+    fireEvent.click(screen.getByRole('button', { name: 'Keep waiting' }))
+    expect(run.disabled).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Go on without the file' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, go on without it' }))
+
+    await waitFor(() => {
+      expect(run.disabled).toBe(false)
+    })
   })
 
   it('is not offered when the catalog has no export', async () => {

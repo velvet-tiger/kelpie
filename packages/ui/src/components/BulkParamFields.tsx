@@ -8,6 +8,7 @@ import type {
 } from '@kelpie/schemas'
 import { useId, useState } from 'react'
 
+import { useTimezone } from '../api/resources/account.ts'
 import { useCompanies } from '../api/resources/companies.ts'
 import { useCustomFields } from '../api/resources/customFields.ts'
 import { useEvents } from '../api/resources/events.ts'
@@ -15,6 +16,7 @@ import { useLists } from '../api/resources/lists.ts'
 import { useMembers } from '../api/resources/members.ts'
 import { usePipelineStages } from '../api/resources/pipelineStages.ts'
 import { useRoles } from '../api/resources/roles.ts'
+import { formatDate } from '../lib/dates.ts'
 import type { ParamField, ParamValue, ParamValues, PickedRecordType } from './bulkActionParams.ts'
 import { ControlFor } from './CustomFieldsPanel.tsx'
 import { EntitySearch } from './EntitySearch.tsx'
@@ -359,10 +361,11 @@ function useRecordOptions(recordType: PickedRecordType, term: string | undefined
   const events = useEvents({ term }, { enabled: recordType === 'event' })
   const roles = useRoles({ term }, { enabled: recordType === 'role' })
   const companies = useCompanies({ term }, { enabled: recordType === 'company' })
+  const timezone = useTimezone()
 
   switch (recordType) {
     case 'event':
-      return events.records.map((event) => ({ id: event.id, label: event.name, meta: event.startsAt.toLocaleDateString() }))
+      return events.records.map((event) => ({ id: event.id, label: event.name, meta: formatDate(event.startsAt, timezone) }))
     case 'role':
       return roles.records.map((role) => ({ id: role.id, label: role.title }))
     case 'company':
