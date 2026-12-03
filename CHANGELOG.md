@@ -10,6 +10,8 @@ While the major version is `0`, a minor bump may break the API.
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-03
+
 ### Added
 
 - **Bulk actions.** `@kelpie/server`, `@kelpie/schemas` and `@kelpie/ui`. One
