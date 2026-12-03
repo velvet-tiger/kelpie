@@ -1,10 +1,24 @@
-import type { PipelineKind, RecordTargetType } from '@kelpie/schemas'
-import { useId } from 'react'
+import type {
+  CustomFieldDefinition,
+  CustomFieldObjectType,
+  CustomFieldType,
+  CustomFieldValue,
+  PipelineKind,
+  RecordTargetType,
+} from '@kelpie/schemas'
+import { useId, useState } from 'react'
 
+import { useCompanies } from '../api/resources/companies.ts'
+import { useCustomFields } from '../api/resources/customFields.ts'
+import { useEvents } from '../api/resources/events.ts'
 import { useLists } from '../api/resources/lists.ts'
 import { useMembers } from '../api/resources/members.ts'
 import { usePipelineStages } from '../api/resources/pipelineStages.ts'
-import type { ParamField, ParamValue, ParamValues } from './bulkActionParams.ts'
+import { useRoles } from '../api/resources/roles.ts'
+import type { ParamField, ParamValue, ParamValues, PickedRecordType } from './bulkActionParams.ts'
+import { ControlFor } from './CustomFieldsPanel.tsx'
+import { EntitySearch } from './EntitySearch.tsx'
+import type { SearchOption } from './EntitySearch.tsx'
 import { TagInput } from './TagInput.tsx'
 
 /**
@@ -23,6 +37,9 @@ const NO_OWNER = '__none__'
 
 /** Lists are few, and a picker that pages would hide some. The API's page maximum. */
 const LIST_PAGE = 200
+
+/** Custom fields per record type are few too. Read in the order the settings page sets. */
+const FIELD_PAGE = 200
 
 /**
  * `choice` is the text of the option picked in a select, such as a stage's
@@ -51,8 +68,17 @@ export function BulkParamFields({ fields, values, onChange }: BulkParamFieldsPro
           key={field.name}
           field={field}
           value={values[field.name] ?? ''}
+          values={values}
           onChange={(value, choice) => {
             onChange(field.name, value, choice)
+          }}
+          onFieldPicked={(initial) => {
+            // A value chosen for one custom field may not fit the next.
+            for (const other of fields) {
+              if (other.kind === 'customValue' && other.fieldParam === field.name) {
+                onChange(other.name, initial)
+              }
+            }
           }}
         />
       ))}
@@ -67,13 +93,42 @@ function asString(value: ParamValue): string {
 function ParamInput({
   field,
   value,
+  values,
   onChange,
+  onFieldPicked,
 }: {
   readonly field: ParamField
   readonly value: ParamValue
+  readonly values: ParamValues
   readonly onChange: FieldChange
+  /** A custom field was picked. Its value starts again from `initial`. */
+  readonly onFieldPicked: (initial: ParamValue) => void
 }): React.JSX.Element {
   switch (field.kind) {
+    case 'record':
+      return <RecordInput label={field.label} recordType={field.recordType} value={asString(value)} onChange={onChange} />
+    case 'customField':
+      return (
+        <CustomFieldInput
+          label={field.label}
+          objectType={field.objectType}
+          value={asString(value)}
+          onChange={(fieldId, choice, initial) => {
+            onChange(fieldId, choice)
+            onFieldPicked(initial)
+          }}
+        />
+      )
+    case 'customValue':
+      return (
+        <CustomValueInput
+          label={field.label}
+          objectType={field.objectType}
+          fieldId={asString(values[field.fieldParam] ?? '')}
+          value={value}
+          onChange={onChange}
+        />
+      )
     case 'tags':
       return (
         <TagInput
@@ -295,5 +350,172 @@ function ListInput({
         <span className="mt-1 block text-[11px] text-ink-faint">No lists hold this type of record yet.</span>
       )}
     </label>
+  )
+}
+
+/** The search each picked record type runs, as options for the picker. */
+function useRecordOptions(recordType: PickedRecordType, term: string | undefined): readonly SearchOption[] {
+  // Each hook runs on every render, as hooks must; only the one in use is enabled.
+  const events = useEvents({ term }, { enabled: recordType === 'event' })
+  const roles = useRoles({ term }, { enabled: recordType === 'role' })
+  const companies = useCompanies({ term }, { enabled: recordType === 'company' })
+
+  switch (recordType) {
+    case 'event':
+      return events.records.map((event) => ({ id: event.id, label: event.name, meta: event.startsAt.toLocaleDateString() }))
+    case 'role':
+      return roles.records.map((role) => ({ id: role.id, label: role.title }))
+    case 'company':
+      return companies.records.map((company) => ({
+        id: company.id,
+        label: company.name,
+        meta: company.domain ?? undefined,
+      }))
+  }
+}
+
+const RECORD_PLACEHOLDER: Readonly<Record<PickedRecordType, string>> = {
+  event: 'Search events…',
+  role: 'Search roles…',
+  company: 'Search companies…',
+}
+
+/** One event, role or company, found by a server-side search. */
+function RecordInput({
+  label,
+  recordType,
+  value,
+  onChange,
+}: {
+  readonly label: string
+  readonly recordType: PickedRecordType
+  readonly value: string
+  readonly onChange: FieldChange
+}): React.JSX.Element {
+  const [search, setSearch] = useState('')
+  const term = search.trim().length > 0 ? search.trim() : undefined
+  const options = useRecordOptions(recordType, term)
+
+  return (
+    <div>
+      <span className={labelClass}>{label}</span>
+      <EntitySearch
+        options={options}
+        value={value}
+        onChange={(id) => {
+          onChange(id, options.find((option) => option.id === id)?.label)
+        }}
+        onQueryChange={setSearch}
+        placeholder={RECORD_PLACEHOLDER[recordType]}
+        size="md"
+        className="mt-1"
+      />
+    </div>
+  )
+}
+
+/** The value a newly picked field starts from. A checkbox has no "not chosen". */
+function initialCustomValue(type: CustomFieldType | undefined): ParamValue {
+  return type === 'checkbox' ? false : ''
+}
+
+/** The custom fields of one record type, in their settings order. */
+function useFieldDefinitions(objectType: CustomFieldObjectType): {
+  readonly definitions: readonly CustomFieldDefinition[]
+  readonly isLoading: boolean
+} {
+  const fields = useCustomFields({ objectType, sort: 'sort_order', limit: FIELD_PAGE })
+
+  return { definitions: fields.records, isLoading: fields.isLoading }
+}
+
+function CustomFieldInput({
+  label,
+  objectType,
+  value,
+  onChange,
+}: {
+  readonly label: string
+  readonly objectType: CustomFieldObjectType
+  readonly value: string
+  readonly onChange: (fieldId: string, choice: string | undefined, initial: ParamValue) => void
+}): React.JSX.Element {
+  const { definitions, isLoading } = useFieldDefinitions(objectType)
+
+  return (
+    <label className={labelClass}>
+      {label}
+      <select
+        value={value}
+        onChange={(event) => {
+          const definition = definitions.find((candidate) => candidate.id === event.target.value)
+
+          onChange(event.target.value, chosenText(event.target), initialCustomValue(definition?.type as CustomFieldType))
+        }}
+        className={inputClass}
+      >
+        <option value="">{isLoading ? 'Loading…' : 'Choose…'}</option>
+        {definitions.map((definition) => (
+          <option key={definition.id} value={definition.id}>
+            {definition.label}
+          </option>
+        ))}
+      </select>
+      {!isLoading && definitions.length === 0 && (
+        <span className="mt-1 block text-[11px] text-ink-faint">This type of record has no custom fields yet.</span>
+      )}
+    </label>
+  )
+}
+
+/** How the confirm step names a value the select text cannot give. */
+function customValueChoice(value: CustomFieldValue): string | undefined {
+  if (typeof value === 'object' && !Array.isArray(value) && 'amountCents' in value) {
+    return `${(value.amountCents / 100).toFixed(2)} ${value.currency}`
+  }
+
+  return undefined
+}
+
+/** The chosen field's own input, as a record page shows it. */
+function CustomValueInput({
+  label,
+  objectType,
+  fieldId,
+  value,
+  onChange,
+}: {
+  readonly label: string
+  readonly objectType: CustomFieldObjectType
+  readonly fieldId: string
+  readonly value: ParamValue
+  readonly onChange: FieldChange
+}): React.JSX.Element {
+  const { definitions } = useFieldDefinitions(objectType)
+  const definition = definitions.find((candidate) => candidate.id === fieldId)
+
+  return (
+    <div>
+      <span className={labelClass}>{label}</span>
+      {definition === undefined ? (
+        <p className="mt-1 text-[12px] text-ink-faint">Choose a field first.</p>
+      ) : (
+        <div className="mt-1 text-[13px] text-ink">
+          <ControlFor
+            definition={definition}
+            type={definition.type as CustomFieldType}
+            value={value === null || value === '' ? undefined : value}
+            onChange={(next) => {
+              onChange(next, next === null ? undefined : customValueChoice(next))
+            }}
+          />
+          {value === null && (
+            <p className="mt-1 text-[11px] text-ink-muted">
+              {definition.label} will be cleared on every record.
+            </p>
+          )}
+        </div>
+      )}
+    </div>
   )
 }

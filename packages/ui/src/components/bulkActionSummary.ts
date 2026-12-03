@@ -59,6 +59,22 @@ export function runSummary(input: RunSummaryInput): string {
       return `Change the owner of ${records} to ${valueOf(input, 'owner_id')}.`
     case 'core.delete':
       return `Delete ${records}.`
+    case 'core.set_custom_field':
+      return `Set ${valueOf(input, 'field_id')} to ${valueOf(input, 'value')} for ${records}.`
+    case 'core.export':
+      return `Export ${records} to a CSV file.`
+    case 'events.invite':
+      return `Invite ${records} to ${valueOf(input, 'event_id')}.`
+    case 'hiring.add_candidate':
+      return `Add ${records} as candidates for ${valueOf(input, 'role_id')}.`
+    case 'positions.add_to_company':
+      return `Add ${records} to ${valueOf(input, 'company_id')} as ${valueOf(input, 'title')}.`
+    case 'plans.add_item':
+      return 'owner_id' in input.params
+        ? `Add the plan item "${valueOf(input, 'title')}", due ${valueOf(input, 'date')} and owned by ${valueOf(input, 'owner_id')}, to ${records}.`
+        : `Add the plan item "${valueOf(input, 'title')}", due ${valueOf(input, 'date')}, to ${records}.`
+    case 'enquiries.convert_to_deal':
+      return `Convert ${records} to deals.`
     default:
       break
   }

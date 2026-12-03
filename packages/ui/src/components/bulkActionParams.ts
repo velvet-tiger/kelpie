@@ -1,7 +1,15 @@
-import { EVENT_STATUS_LABELS, RECORD_TARGET_TYPES, TAG_TARGET_TYPES } from '@kelpie/schemas'
+import {
+  CUSTOM_FIELD_OBJECT_TYPES,
+  EVENT_STATUS_LABELS,
+  RECORD_TARGET_TYPES,
+  TAG_TARGET_TYPES,
+  customFieldValuesBody,
+} from '@kelpie/schemas'
 import type {
   BulkActionCatalogEntry,
   BulkActionTargetType,
+  CustomFieldObjectType,
+  CustomFieldValue,
   PipelineKind,
   RecordTargetType,
   TagTargetType,
@@ -24,13 +32,33 @@ import { labelize } from '../pages/fields.ts'
  * date by `format`. An action is left out of the menu only when one of its
  * params is a shape none of these fit, such as an object, an array other
  * than core's tags, or a known param whose schema has the wrong shape.
+ *
+ * `field_id` and `value` are a pair: a custom field, then a value that fits
+ * that field's type. `value` is only read as a custom field value when its
+ * schema allows the several shapes one can take; a module's plain `value`
+ * param is drawn from its schema like any other.
  */
 
-type ParamKind = 'tags' | 'member' | 'stage' | 'list' | 'date' | 'text' | 'enum' | 'boolean'
+type ParamKind =
+  | 'tags'
+  | 'member'
+  | 'stage'
+  | 'list'
+  | 'date'
+  | 'text'
+  | 'enum'
+  | 'boolean'
+  | 'record'
+  | 'customField'
+  | 'customValue'
+
+/** The records a param can name by id and pick through a search. */
+export type PickedRecordType = 'event' | 'role' | 'company'
 
 interface ParamSpec {
   readonly kind: ParamKind
   readonly label: string
+  readonly recordType?: PickedRecordType
 }
 
 const PARAM_SPECS: Readonly<Record<string, ParamSpec>> = {
@@ -38,8 +66,16 @@ const PARAM_SPECS: Readonly<Record<string, ParamSpec>> = {
   owner_id: { kind: 'member', label: 'Owner' },
   stage_id: { kind: 'stage', label: 'Stage' },
   list_id: { kind: 'list', label: 'List' },
+  event_id: { kind: 'record', label: 'Event', recordType: 'event' },
+  role_id: { kind: 'record', label: 'Role', recordType: 'role' },
+  company_id: { kind: 'record', label: 'Company', recordType: 'company' },
+  field_id: { kind: 'customField', label: 'Field' },
+  value: { kind: 'customValue', label: 'Value' },
   expected_close: { kind: 'date', label: 'Expected close' },
   next_touchpoint: { kind: 'date', label: 'Next touchpoint' },
+  // A plan item's date: the server checks it with a pattern, not `format: date`.
+  date: { kind: 'date', label: 'Date' },
+  title: { kind: 'text', label: 'Title' },
   relationship: { kind: 'enum', label: 'Relationship warmth' },
   influence: { kind: 'enum', label: 'Influence' },
   preferred_channel: { kind: 'enum', label: 'Preferred channel' },
@@ -88,13 +124,22 @@ export type ParamField =
   | (FieldBase & { readonly kind: 'enum'; readonly options: readonly EnumOption[] })
   | (FieldBase & { readonly kind: 'boolean' })
   | (FieldBase & { readonly kind: 'number'; readonly integer: boolean; readonly nullable: boolean })
+  | (FieldBase & { readonly kind: 'record'; readonly recordType: PickedRecordType })
+  | (FieldBase & { readonly kind: 'customField'; readonly objectType: CustomFieldObjectType })
+  | (FieldBase & {
+      readonly kind: 'customValue'
+      readonly objectType: CustomFieldObjectType
+      /** The param that names the field this value is for. */
+      readonly fieldParam: string
+    })
 
 /**
  * What a field holds while the form is open. `''` and an empty list are
  * "not chosen yet". `null` is "clear this field", offered only where the
- * schema allows null.
+ * schema allows null. A custom field value can also be a number or a
+ * currency amount.
  */
-export type ParamValue = string | boolean | null | readonly string[]
+export type ParamValue = CustomFieldValue | null
 
 export type ParamValues = Readonly<Record<string, ParamValue>>
 
@@ -126,6 +171,13 @@ function isRecordType(targetType: BulkActionTargetType): targetType is RecordTar
   return (RECORD_TARGET_TYPES as readonly string[]).includes(targetType)
 }
 
+function isCustomFieldType(targetType: BulkActionTargetType): targetType is CustomFieldObjectType {
+  return (CUSTOM_FIELD_OBJECT_TYPES as readonly string[]).includes(targetType)
+}
+
+/** The param a `customValue` field reads its field from. */
+const CUSTOM_FIELD_PARAM = 'field_id'
+
 function fieldFor(
   name: string,
   property: JsonSchema,
@@ -135,11 +187,21 @@ function fieldFor(
   const { core, nullable } = variantsOf(property)
   const shape = core.length === 1 ? core[0] : undefined
 
+  // A custom field value is a union of every shape a field can hold. Zod
+  // writes `union.nullable()` as a union nested in one with null.
+  const isUnion = core.length > 1 || (shape !== undefined && Array.isArray(shape.anyOf))
+
+  if (spec?.kind === 'customValue' && isUnion) {
+    return nullable && isCustomFieldType(targetType)
+      ? { name, label: spec.label, kind: 'customValue', objectType: targetType, fieldParam: CUSTOM_FIELD_PARAM }
+      : undefined
+  }
+
   if (shape === undefined) {
     return undefined
   }
 
-  if (spec === undefined) {
+  if (spec === undefined || spec.kind === 'customValue') {
     return genericField(name, shape, nullable)
   }
 
@@ -184,6 +246,14 @@ function fieldFor(
     }
     case 'boolean':
       return shape.type === 'boolean' && !nullable ? { ...base, kind: 'boolean' } : undefined
+    case 'record':
+      return isString && !nullable && spec.recordType !== undefined
+        ? { ...base, kind: 'record', recordType: spec.recordType }
+        : undefined
+    case 'customField':
+      return isString && !nullable && isCustomFieldType(targetType)
+        ? { ...base, kind: 'customField', objectType: targetType }
+        : undefined
   }
 }
 
@@ -255,7 +325,14 @@ export function paramFieldsFor(
     fields.push(required.includes(name) ? field : { ...field, optional: true })
   }
 
-  return fields
+  // A value for a custom field cannot be drawn without the field it is for.
+  const orphanValue = fields.some(
+    (field) =>
+      field.kind === 'customValue' &&
+      !fields.some((other) => other.kind === 'customField' && other.name === field.fieldParam),
+  )
+
+  return orphanValue ? undefined : fields
 }
 
 /** Every field starts unchosen, except a checkbox, which has no third state. */
@@ -277,6 +354,13 @@ export function paramsFromValues(
 
   for (const field of fields) {
     const value = values[field.name]
+
+    if (field.kind === 'customValue') {
+      // Null clears the field on every record. `''` is "not chosen yet".
+      if (value === undefined || value === '') return undefined
+      params[field.name] = customFieldValuesBody({ [field.name]: value })[field.name]
+      continue
+    }
 
     if (value === null && 'nullable' in field && field.nullable) {
       params[field.name] = null

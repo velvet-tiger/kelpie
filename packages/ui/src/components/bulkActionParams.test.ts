@@ -83,3 +83,91 @@ describe('paramsFromValues for schema-drawn fields', () => {
     expect(paramsFromValues(fields, { priority: '1', note: ' hi ' })).toEqual({ priority: 1, note: 'hi' })
   })
 })
+
+/** `customFieldWireValue.nullable()` as the server's `z.toJSONSchema` writes it. */
+const CUSTOM_VALUE = {
+  anyOf: [
+    {
+      anyOf: [
+        { type: 'string', maxLength: 65536 },
+        { type: 'number' },
+        { type: 'boolean' },
+        { type: 'array', items: { type: 'string' } },
+        {
+          type: 'object',
+          properties: { amount_cents: { type: 'integer' }, currency: { type: 'string' } },
+          required: ['amount_cents', 'currency'],
+        },
+      ],
+    },
+    { type: 'null' },
+  ],
+}
+
+describe('Set field and the record pickers', () => {
+  it('reads field_id and value as a custom field and a value for it', () => {
+    const fields = paramFieldsFor(
+      entry({ field_id: { type: 'string' }, value: CUSTOM_VALUE }, ['field_id', 'value']),
+      'person',
+    )
+
+    expect(fields).toEqual([
+      { name: 'field_id', label: 'Field', kind: 'customField', objectType: 'person' },
+      { name: 'value', label: 'Value', kind: 'customValue', objectType: 'person', fieldParam: 'field_id' },
+    ])
+  })
+
+  it('refuses a custom value with no field beside it, and draws a plain value param from its schema', () => {
+    expect(paramFieldsFor(entry({ value: CUSTOM_VALUE }, ['value']), 'person')).toBeUndefined()
+    expect(paramFieldsFor(entry({ value: { type: 'string' } }, ['value']), 'person')).toEqual([
+      { name: 'value', label: 'Value', kind: 'text', nullable: false },
+    ])
+  })
+
+  it('refuses a custom field on a type that has none', () => {
+    expect(
+      paramFieldsFor(entry({ field_id: { type: 'string' }, value: CUSTOM_VALUE }, ['field_id', 'value']), 'decision'),
+    ).toBeUndefined()
+  })
+
+  it('sends a currency in the wire shape, null to clear, and nothing until a value is chosen', () => {
+    const fields = paramFieldsFor(
+      entry({ field_id: { type: 'string' }, value: CUSTOM_VALUE }, ['field_id', 'value']),
+      'person',
+    )
+
+    if (fields === undefined) throw new Error('expected fields')
+
+    expect(paramsFromValues(fields, initialParamValues(fields))).toBeUndefined()
+    expect(
+      paramsFromValues(fields, { field_id: 'cfd_1', value: { amountCents: 1250, currency: 'AUD' } }),
+    ).toEqual({ field_id: 'cfd_1', value: { amount_cents: 1250, currency: 'AUD' } })
+    expect(paramsFromValues(fields, { field_id: 'cfd_1', value: null })).toEqual({ field_id: 'cfd_1', value: null })
+    expect(paramsFromValues(fields, { field_id: 'cfd_1', value: false })).toEqual({ field_id: 'cfd_1', value: false })
+    expect(paramsFromValues(fields, { field_id: 'cfd_1', value: 3 })).toEqual({ field_id: 'cfd_1', value: 3 })
+  })
+
+  it('draws event_id, role_id and company_id as record pickers, and title and date from their schemas', () => {
+    const fields = paramFieldsFor(
+      entry(
+        {
+          event_id: { type: 'string' },
+          role_id: { type: 'string' },
+          company_id: { type: 'string' },
+          title: { type: 'string', minLength: 1 },
+          date: { type: 'string', pattern: '^\\d{4}-\\d{2}-\\d{2}$' },
+        },
+        ['event_id', 'role_id', 'company_id', 'title', 'date'],
+      ),
+      'person',
+    )
+
+    expect(fields).toEqual([
+      { name: 'event_id', label: 'Event', kind: 'record', recordType: 'event' },
+      { name: 'role_id', label: 'Role', kind: 'record', recordType: 'role' },
+      { name: 'company_id', label: 'Company', kind: 'record', recordType: 'company' },
+      { name: 'title', label: 'Title', kind: 'text', nullable: false },
+      { name: 'date', label: 'Date', kind: 'date', nullable: false },
+    ])
+  })
+})

@@ -113,14 +113,18 @@ function CustomFieldControl({
   )
 }
 
-interface ControlForProps {
+export interface ControlForProps {
   readonly definition: CustomFieldDefinition
   readonly type: CustomFieldType
   readonly value: CustomFieldValue | undefined
   readonly onChange: (value: CustomFieldValue | null) => void
 }
 
-function ControlFor({
+/**
+ * The input for one custom field's value, by the field's type. The record
+ * pages use it, and so does the bulk Set field form. `null` clears the field.
+ */
+export function ControlFor({
   definition,
   type,
   value,
