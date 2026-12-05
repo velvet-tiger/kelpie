@@ -262,8 +262,9 @@ describe('resolveRestScope', () => {
     expect(resolveRestScope('POST', '/v1/workspaces/ws_1/invites/inv_1/resend')).toBe('members:write')
   })
 
-  it('needs forms write to regenerate a slug or release a held submission', () => {
+  it('needs forms write to regenerate a slug, duplicate a form, or release a held submission', () => {
     expect(resolveRestScope('POST', '/v1/forms/frm_1/regenerate-slug')).toBe('forms:write')
+    expect(resolveRestScope('POST', '/v1/forms/frm_1/duplicate')).toBe('forms:write')
     expect(resolveRestScope('POST', '/v1/forms/frm_1/submissions/sub_1/release')).toBe('forms:write')
   })
 

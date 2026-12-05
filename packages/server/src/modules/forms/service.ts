@@ -3,6 +3,7 @@ import type {
   FormAttachTarget,
   FormEmailKind,
   FormEmailRecipient,
+  FormFieldType,
   FormSubmissionLinkTarget,
   FormSubmissionStatus,
   PipelineKind,
@@ -10,12 +11,14 @@ import type {
 import {
   FORM_ATTACH_TARGET_TYPES,
   FORM_EMAIL_MAX_RECIPIENTS,
+  FORM_FIELD_TYPES,
   findTemplatePlaceholderProblems,
 } from '@kelpie/schemas'
 
 import { changedKeys } from '../../lib/changes.ts'
 import type { Database } from '../../lib/database.ts'
 import { AppError } from '../../lib/errors.ts'
+import { MAX_SHORT_TEXT_LENGTH } from '../../lib/fieldLimits.ts'
 import type { IdFactory } from '../../lib/ids.ts'
 import { mapPage, readListWindow, toPage } from '../../lib/pagination.ts'
 import type { ListQueryParameters, Page } from '../../lib/pagination.ts'
@@ -183,6 +186,11 @@ export interface UpdateFormInput {
   readonly requireSpamCheck?: boolean | undefined
 }
 
+/** How a copy is named. Absent takes the source name with ` (copy)` after it. */
+export interface DuplicateFormOptions {
+  readonly name?: string | undefined
+}
+
 export interface FormsService {
   list(actor: Actor, filters: FormFilters, query: ListQueryParameters): Promise<Page<FormView>>
   get(actor: Actor, id: string): Promise<FormView>
@@ -190,6 +198,13 @@ export interface FormsService {
   update(actor: Actor, id: string, changes: UpdateFormInput): Promise<FormView>
   /** Replaces the slug with a new random one. Every existing embed stops working. */
   regenerateSlug(actor: Actor, id: string): Promise<FormView>
+  /**
+   * Copies a form with its fields and settings. The copy is paused, takes a new
+   * slug and new field ids, and has no submissions or blocked senders.
+   *
+   * The copy goes through `create`, so it meets the checks a new form meets.
+   */
+  duplicate(actor: Actor, id: string, options: DuplicateFormOptions): Promise<FormView>
   remove(actor: Actor, id: string): Promise<void>
   /** One status at a time: what arrived (`accepted`), or what is held as spam (`spam`). */
   listSubmissions(
@@ -476,6 +491,123 @@ async function refusingDuplicateSlug<T>(write: () => Promise<T>): Promise<T> {
     }
 
     throw error
+  }
+}
+
+const COPY_NAME_SUFFIX = ' (copy)'
+
+/**
+ * A copy's default name: the source name with ` (copy)` after it.
+ *
+ * The create route refuses a name over the short-text limit. This default name is
+ * made here rather than read from a request, so this function keeps it under the
+ * same limit. A source name near the limit is cut to leave room for the suffix,
+ * and the cut never leaves half of a surrogate pair behind.
+ */
+function copyName(sourceName: string): string {
+  const room = MAX_SHORT_TEXT_LENGTH - COPY_NAME_SUFFIX.length
+
+  if (sourceName.length <= room) {
+    return `${sourceName}${COPY_NAME_SUFFIX}`
+  }
+
+  const kept = sourceName.slice(0, room)
+  const lastCode = kept.charCodeAt(kept.length - 1)
+  const endsInHighSurrogate = lastCode >= 0xd800 && lastCode <= 0xdbff
+
+  return `${endsInHighSurrogate ? kept.slice(0, -1) : kept}${COPY_NAME_SUFFIX}`
+}
+
+/**
+ * A stored field's type, narrowed to the field types a draft takes.
+ *
+ * The column is plain text, but the check constraint on it admits only these
+ * values. A row with another value means the data and the schema have
+ * diverged, so the copy fails rather than dropping the field.
+ */
+function storedFieldType(field: FormFieldView): FormFieldType {
+  const type = FORM_FIELD_TYPES.find((candidate) => candidate === field.type)
+
+  if (type === undefined) {
+    throw new Error(
+      `Form field ${field.id} is stored with type "${field.type}", which is not a form field type`,
+    )
+  }
+
+  return type
+}
+
+/**
+ * A stored field as the draft a create takes. The id is left out, so the create
+ * assigns a new one, and the position comes from the order of the list.
+ */
+function duplicateFieldDraft(field: FormFieldView): FieldDraft {
+  return {
+    label: field.label,
+    type: storedFieldType(field),
+    required: field.required,
+    mapTo: field.mapTo,
+    options: field.options.map((option) => ({
+      key: option.key,
+      value: option.value,
+      valueType: option.valueType,
+    })),
+    placeholder: field.placeholder,
+    statement: field.statement,
+    consentPurposeIds: field.consentPurposeIds,
+    consentPurposeLabels: field.consentPurposeLabels,
+    listIds: field.listIds,
+    listLabels: field.listLabels,
+  }
+}
+
+/**
+ * The create input for a copy of `source`, named `name`.
+ *
+ * Every setting carries over unchanged. The copy is paused and takes a random
+ * slug. Submissions and blocked senders are not part of a create, so they are
+ * not copied.
+ */
+function duplicateInputFrom(source: FormView, name: string): CreateFormInput {
+  return {
+    name,
+    title: source.title,
+    slug: null,
+    description: source.description,
+    status: 'paused',
+    fields: source.fields.map(duplicateFieldDraft),
+    thankYouMessage: source.thankYouMessage,
+    createDeal: source.createDeal,
+    dealStageId: source.dealStageId,
+    dealNameTemplate: source.dealNameTemplate,
+    createOpportunity: source.createOpportunity,
+    opportunityKind: source.opportunityKind,
+    opportunityStageId: source.opportunityStageId,
+    opportunityNameTemplate: source.opportunityNameTemplate,
+    opportunityOwnerId: source.opportunityOwnerId,
+    createPartnership: source.createPartnership,
+    partnershipKind: source.partnershipKind,
+    partnershipStageId: source.partnershipStageId,
+    partnershipNameTemplate: source.partnershipNameTemplate,
+    partnershipOwnerId: source.partnershipOwnerId,
+    createEnquiry: source.createEnquiry,
+    enquirySource: source.enquirySource,
+    enquiryStageId: source.enquiryStageId,
+    enquiryNameTemplate: source.enquiryNameTemplate,
+    enquiryOwnerId: source.enquiryOwnerId,
+    personTags: source.personTags,
+    companyTags: source.companyTags,
+    listIds: source.listIds,
+    attachTargets: source.attachTargets,
+    notifyEmail: source.notifyEmail,
+    notifyRecipients: source.notifyRecipients,
+    notifySubject: source.notifySubject,
+    notifyBody: source.notifyBody,
+    autoReply: source.autoReply,
+    autoReplySubject: source.autoReplySubject,
+    autoReplyBody: source.autoReplyBody,
+    autoReplyReplyTo: source.autoReplyReplyTo,
+    requireSpamCheck: source.requireSpamCheck,
   }
 }
 
@@ -902,7 +1034,7 @@ export function createFormsService(dependencies: FormsDependencies): FormsServic
     )
   }
 
-  return {
+  const service: FormsService = {
     async list(actor, filters, query) {
       const workspaceId = requireWorkspaceId(actor)
       const window = readListWindow(query, FORM_SORTS, DEFAULT_FORM_SORT)
@@ -1232,6 +1364,19 @@ export function createFormsService(dependencies: FormsDependencies): FormsServic
     },
 
     /**
+     * Copies the form through `create`, so the copy meets the checks a new form
+     * meets. A source whose custom field or consent purpose no longer exists
+     * fails there with a 422, the same as a create would.
+     */
+    async duplicate(actor, id, options) {
+      const workspaceId = requireWorkspaceId(actor)
+      const source = await hydrateOne(await require(workspaceId, id))
+      const name = options.name ?? copyName(source.name)
+
+      return service.create(actor, duplicateInputFrom(source, name))
+    },
+
+    /**
      * Deletes the form, its fields, and its submissions.
      *
      * Submissions go with it: they are dependents of the form, and
@@ -1356,4 +1501,6 @@ export function createFormsService(dependencies: FormsDependencies): FormsServic
       return removed
     }, { workspaceId, actor: toEventActor(actor) })
   }
+
+  return service
 }

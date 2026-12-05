@@ -10,6 +10,15 @@ While the major version is `0`, a minor bump may break the API.
 
 ## [Unreleased]
 
+### Added
+
+- **Duplicate a form.** `POST /v1/forms/:id/duplicate` copies a form with its
+  fields and settings, and answers `201` with the copy. The body is optional
+  and may name the copy. The copy starts paused, with a new slug and new field
+  ids, and it has no submissions. The MCP tool `forms_duplicate` mirrors the
+  route, and the route needs `forms:write`. The form page has a Duplicate
+  button.
+
 ## [0.28.0] - 2026-12-03
 
 ### Added

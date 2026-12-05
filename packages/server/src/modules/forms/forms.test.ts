@@ -626,6 +626,278 @@ describe.skipIf(connectionString === undefined)('forms', () => {
     })
   })
 
+  describe('duplicating a form', () => {
+    /** Copies a form as the owner, or with a bearer key when one is given. */
+    function duplicate(
+      form: Record<string, unknown>,
+      options: { readonly body?: Record<string, unknown>; readonly bearer?: string } = {},
+    ): Promise<Response> {
+      return client.send('POST', `/v1/forms/${readString(form, 'id')}/duplicate`, {
+        body: options.body,
+        cookie: options.bearer === undefined ? acme.cookie : undefined,
+        bearer: options.bearer,
+      })
+    }
+
+    async function copyOf(
+      form: Record<string, unknown>,
+      options: { readonly body?: Record<string, unknown> } = {},
+    ): Promise<Record<string, unknown>> {
+      const response = await duplicate(form, options)
+
+      expect(response.status).toBe(201)
+
+      return readRecord(await response.json())
+    }
+
+    async function formNow(form: Record<string, unknown>): Promise<Record<string, unknown>> {
+      const response = await client.send('GET', `/v1/forms/${readString(form, 'id')}`, {
+        cookie: acme.cookie,
+      })
+
+      return readRecord(await response.json())
+    }
+
+    async function firstStage(kind: string): Promise<string> {
+      const response = await client.send('GET', `/v1/pipeline_stages?kind=${kind}`, {
+        cookie: acme.cookie,
+      })
+
+      return readString(readList(await response.json())[0] ?? {}, 'id')
+    }
+
+    async function keyWith(scopes: readonly string[]): Promise<string> {
+      const response = await client.send('POST', '/v1/api-keys', {
+        body: { name: 'agent', kind: 'workspace', scopes },
+        cookie: acme.cookie,
+      })
+
+      expect(response.status).toBe(201)
+
+      return readString(await response.json(), 'secret')
+    }
+
+    function fieldIdsOf(form: Record<string, unknown>): string[] {
+      const fields = Array.isArray(form.fields) ? form.fields.filter(isRecord) : []
+
+      return fields.map((field) => String(field.id))
+    }
+
+    /** A form's fields with their ids taken out, so two forms compare on content alone. */
+    function fieldContentOf(form: Record<string, unknown>): Record<string, unknown>[] {
+      const fields = Array.isArray(form.fields) ? form.fields.filter(isRecord) : []
+
+      return fields.map(({ id: _id, ...field }) => field)
+    }
+
+    /** What a copy keeps: every key of the form response but its identity, fields and clock. */
+    function settingsOf(form: Record<string, unknown>): Record<string, unknown> {
+      const {
+        id: _id,
+        name: _name,
+        slug: _slug,
+        status: _status,
+        fields: _fields,
+        created_at: _createdAt,
+        updated_at: _updatedAt,
+        ...settings
+      } = form
+
+      return settings
+    }
+
+    /** A form that uses every setting a copy has to carry. */
+    async function richForm(): Promise<Record<string, unknown>> {
+      const purpose = await client.send('POST', '/v1/consent_purposes', {
+        cookie: acme.cookie,
+        body: { slug: 'newsletter', label: 'Newsletter' },
+      })
+      const purposeId = readString(await purpose.json(), 'id')
+      const list = await client.send('POST', '/v1/lists', {
+        cookie: acme.cookie,
+        body: { name: 'Inbound leads', target_type: 'person' },
+      })
+      const listId = readString(await list.json(), 'id')
+      const opportunity = await client.send('POST', '/v1/opportunities', {
+        cookie: acme.cookie,
+        body: {
+          name: 'Q4 accelerator',
+          kind: 'Accelerator',
+          stage_id: await firstStage('opportunity'),
+        },
+      })
+      const opportunityId = readString(await opportunity.json(), 'id')
+
+      return createForm({
+        description: 'Leads from the website',
+        thank_you_message: 'Thanks, we will reply soon.',
+        fields: [
+          ...CONTACT_FIELDS,
+          {
+            label: 'Plan',
+            type: 'select',
+            map_to: 'submission',
+            placeholder: 'Choose one',
+            options: [
+              { key: 'pro', value: 'Pro' },
+              { key: 'team', value: 'Team' },
+            ],
+          },
+          {
+            label: 'Keep in touch',
+            type: 'consent',
+            map_to: 'person.consent',
+            statement: 'I agree to receive:',
+            consent_purpose_ids: [purposeId],
+            consent_purpose_labels: { [purposeId]: 'Monthly news' },
+          },
+          {
+            label: 'Groups',
+            type: 'list',
+            map_to: 'lists',
+            statement: 'Add me to:',
+            list_ids: [listId],
+            list_labels: { [listId]: 'Leads list' },
+          },
+        ],
+        create_deal: true,
+        deal_stage_id: await firstStage('deal'),
+        deal_name_template: 'Inquiry from {{company.name}}',
+        create_opportunity: true,
+        opportunity_kind: 'Accelerator',
+        opportunity_stage_id: await firstStage('opportunity'),
+        opportunity_name_template: '{{person.name}} via website',
+        create_partnership: true,
+        partnership_kind: 'Reseller',
+        partnership_stage_id: await firstStage('partnership'),
+        create_enquiry: true,
+        enquiry_source: 'Website',
+        person_tags: ['website'],
+        company_tags: ['inbound'],
+        list_ids: [listId],
+        attach_targets: [{ target_type: 'opportunity', target_id: opportunityId }],
+        notify_email: true,
+        notify_recipients: [{ kind: 'address', address: 'team@example.com' }],
+        notify_subject: 'New enquiry',
+        notify_body: 'A new enquiry arrived.',
+        auto_reply: true,
+        auto_reply_subject: 'Thanks',
+        auto_reply_body: 'We have your message.',
+        auto_reply_reply_to: { kind: 'address', address: 'hello@example.com' },
+        require_spam_check: true,
+      })
+    }
+
+    it('copies the fields and every setting, and gives the fields new ids', async () => {
+      const source = await richForm()
+      const copy = await copyOf(source)
+
+      expect(settingsOf(copy)).toEqual(settingsOf(source))
+      expect(fieldContentOf(copy)).toEqual(fieldContentOf(source))
+      expect(fieldIdsOf(source)).toHaveLength(CONTACT_FIELDS.length + 3)
+      expect(fieldIdsOf(copy).filter((id) => fieldIdsOf(source).includes(id))).toEqual([])
+    })
+
+    it('starts the copy paused with a new slug, whatever state the source is in', async () => {
+      const source = await createForm()
+
+      expect(source.status).toBe('active')
+
+      const copy = await copyOf(source)
+
+      expect(copy.status).toBe('paused')
+      expect(copy.slug).toMatch(/^[a-z2-9]{12}$/)
+      expect(copy.slug).not.toBe(source.slug)
+    })
+
+    it('names the copy "<name> (copy)" unless the request names it', async () => {
+      const source = await createForm({ name: 'Website contact' })
+
+      expect((await copyOf(source)).name).toBe('Website contact (copy)')
+      expect((await copyOf(source, { body: {} })).name).toBe('Website contact (copy)')
+      expect((await copyOf(source, { body: { name: 'Spring contact' } })).name).toBe(
+        'Spring contact',
+      )
+    })
+
+    it('keeps the default name within the limit by shortening the source name', async () => {
+      const source = await createForm({ name: 'a'.repeat(500) })
+
+      expect((await copyOf(source)).name).toBe(`${'a'.repeat(493)} (copy)`)
+    })
+
+    it('does not split a character when it shortens a long name', async () => {
+      // The emoji is two UTF-16 units, so a cut at the limit lands between its halves.
+      const source = await createForm({ name: `${'a'.repeat(492)}😀` })
+
+      expect((await copyOf(source)).name).toBe(`${'a'.repeat(492)} (copy)`)
+    })
+
+    it('leaves the source form as it was', async () => {
+      const source = await richForm()
+      const before = await formNow(source)
+
+      await copyOf(source)
+
+      expect(await formNow(source)).toEqual(before)
+    })
+
+    it('copies no submissions, though the source has some', async () => {
+      const source = await createForm()
+
+      expect((await submit(formPath(source), filledIn(fieldIds(source)))).status).toBe(201)
+
+      const copy = await copyOf(source)
+      const copied = await client.send('GET', `/v1/forms/${readString(copy, 'id')}/submissions`, {
+        cookie: acme.cookie,
+      })
+      const kept = await client.send('GET', `/v1/forms/${readString(source, 'id')}/submissions`, {
+        cookie: acme.cookie,
+      })
+
+      expect(readList(await copied.json())).toEqual([])
+      expect(readList(await kept.json())).toHaveLength(1)
+    })
+
+    it("answers 404 for another workspace's form or a missing one, and copies nothing", async () => {
+      const form = await createForm()
+      const other = await client.owner('beth@example.com')
+      // A new workspace starts with starter forms, so the test compares ids before and after.
+      const idsIn = async (cookie: string): Promise<string[]> =>
+        readList(await (await client.send('GET', '/v1/forms', { cookie })).json()).map((row) =>
+          String(row.id),
+        )
+      const acmeBefore = await idsIn(acme.cookie)
+      const otherBefore = await idsIn(other.cookie)
+
+      const elsewhere = await client.send('POST', `/v1/forms/${readString(form, 'id')}/duplicate`, {
+        cookie: other.cookie,
+      })
+      const missing = await duplicate({ id: 'frm_missing' })
+
+      expect(elsewhere.status).toBe(404)
+      expect(missing.status).toBe(404)
+      expect(await idsIn(acme.cookie)).toEqual(acmeBefore)
+      expect(await idsIn(other.cookie)).toEqual(otherBefore)
+    })
+
+    it('refuses a key without forms write, and takes one with it', async () => {
+      const form = await createForm()
+      const reader = await duplicate(form, { bearer: await keyWith(['forms:read']) })
+      const writer = await duplicate(form, { bearer: await keyWith(['forms:write']) })
+
+      expect(reader.status).toBe(403)
+      expect(writer.status).toBe(201)
+    })
+
+    it('refuses a body with an unknown key, or a name over the limit', async () => {
+      const form = await createForm()
+
+      expect((await duplicate(form, { body: { slug: 'taken' } })).status).toBe(422)
+      expect((await duplicate(form, { body: { name: 'a'.repeat(501) } })).status).toBe(422)
+    })
+  })
+
   describe('deleting a form', () => {
     it('takes its fields and submissions with it and leaves the CRM records', async () => {
       const form = await createForm()

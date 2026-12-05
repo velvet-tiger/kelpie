@@ -136,6 +136,7 @@ const ROUTE_SCOPE_RULES: readonly RouteScopeRule[] = [
   // A bulk delete. It is a POST because it takes a list of ids in a body.
   { methods: ['POST'], pattern: /^\/v1\/forms\/[^/]+\/submissions\/delete$/u, scope: 'forms:delete' },
   { methods: ['POST'], pattern: /^\/v1\/forms\/[^/]+\/regenerate-slug$/u, scope: 'forms:write' },
+  { methods: ['POST'], pattern: /^\/v1\/forms\/[^/]+\/duplicate$/u, scope: 'forms:write' },
   { methods: ['POST'], pattern: /^\/v1\/forms\/[^/]+\/submissions\/[^/]+\/release$/u, scope: 'forms:write' },
   // The route needs forms write. Each record the body asks to delete also
   // needs its own delete scope, which the service checks before it writes.

@@ -18,6 +18,7 @@ import {
   blockedSenderResponse,
   createBody,
   deleteSubmissionsBody,
+  duplicateBody,
   formResponse,
   formSubmissionResponse,
   markSpamBody,
@@ -96,6 +97,18 @@ export function registerFormsTools(
     scope: 'forms:write',
     inputSchema: z.strictObject({ id: idArg.describe('The form whose slug to replace.') }),
     invoke: async (args, actor) => formResponse(await service.regenerateSlug(actor, args.id)),
+  })
+
+  mcp.tool({
+    name: 'forms_duplicate',
+    description:
+      'Copy a form with its fields and settings. The copy starts paused, with a new ' +
+      'random slug and new field ids, and it has no submissions. ' +
+      'Mirrors POST /v1/forms/{id}/duplicate.',
+    scope: 'forms:write',
+    inputSchema: duplicateBody.extend({ id: idArg.describe('The form to copy.') }),
+    invoke: async (args, actor) =>
+      formResponse(await service.duplicate(actor, args.id, { name: args.name })),
   })
 
   mcp.tool({

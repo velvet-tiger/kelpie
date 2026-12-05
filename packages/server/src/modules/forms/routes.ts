@@ -27,6 +27,7 @@ import {
   pageBody,
   readJsonBody,
   readListParameters,
+  readOptionalJsonBody,
   requestOrigin,
 } from '../../lib/http.ts'
 import type { Actor } from '../auth/actor.ts'
@@ -222,6 +223,12 @@ export const createBody = z.strictObject({
 export const updateBody = z
   .strictObject({ ...formShape, fields: z.array(updateFieldBody).max(MAX_LIST_ITEMS) })
   .partial()
+
+/**
+ * `POST /v1/forms/:id/duplicate`. Both the body and its `name` are optional. The
+ * default name depends on the source, so the service decides it, not the schema.
+ */
+export const duplicateBody = z.strictObject({ name: formShape.name.optional() })
 
 /** `POST /v1/forms/:id/submissions/delete`. Duplicate ids are allowed and count once. */
 export const deleteSubmissionsBody = z.strictObject({
@@ -686,6 +693,22 @@ export function mountFormsRoutes(router: Hono, dependencies: FormsRoutesDependen
     )
 
     return context.json(formResponse(form))
+  })
+
+  /**
+   * Copies the form with its fields and settings, under a new slug. The copy is
+   * paused and has no submissions. An empty body copies it under the default
+   * name, which `readOptionalJsonBody` reads as `{}`.
+   */
+  router.post('/forms/:id/duplicate', async (context) => {
+    const body = await readOptionalJsonBody(context, duplicateBody)
+    const form = await dependencies.service.duplicate(
+      await requireActor(context),
+      context.req.param('id'),
+      { name: body.name },
+    )
+
+    return context.json(formResponse(form), 201)
   })
 
   router.delete('/forms/:id', async (context) => {

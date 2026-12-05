@@ -2,7 +2,13 @@ import type { Form } from '@kelpie/schemas'
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
 
-import { useDeleteForm, useForm, useFormSubmissions, useUpdateForm } from '../api/resources/forms.ts'
+import {
+  useDeleteForm,
+  useDuplicateForm,
+  useForm,
+  useFormSubmissions,
+  useUpdateForm,
+} from '../api/resources/forms.ts'
 import { Chip } from '../components/Chip.tsx'
 import { DeleteRecord } from '../components/DeleteRecord.tsx'
 import { InlineEdit } from '../components/InlineEdit.tsx'
@@ -32,6 +38,7 @@ export function FormDetail(): React.JSX.Element {
   const submissions = useFormSubmissions(id)
   const spam = useFormSubmissions(id, 'spam')
   const deleteForm = useDeleteForm()
+  const duplicateForm = useDuplicateForm()
 
   if (isNotFound) {
     return <NotFoundPanel label="Form" backTo="/forms" />
@@ -59,6 +66,26 @@ export function FormDetail(): React.JSX.Element {
       <div className="mb-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-start sm:justify-between">
         <FormHeading form={record} />
         <div className="flex flex-wrap items-center gap-3">
+          <div className="flex flex-col items-end gap-2">
+            <button
+              type="button"
+              disabled={duplicateForm.isPending}
+              onClick={() => {
+                duplicateForm
+                  .runAsync({ id: record.id })
+                  .then((copy) => navigate(`/forms/${copy.id}`))
+                  .catch(() => undefined)
+              }}
+              className="rounded-md border border-border bg-surface-raised px-2.5 py-1 text-[12px] font-medium text-ink transition hover:bg-surface disabled:opacity-50"
+            >
+              {duplicateForm.isPending ? 'Duplicating…' : 'Duplicate'}
+            </button>
+            {duplicateForm.error !== null && (
+              <div className="w-full max-w-sm">
+                <ErrorPanel error={duplicateForm.error} />
+              </div>
+            )}
+          </div>
           <DeleteRecord
             recordLabel="Form"
             recordName={record.name}

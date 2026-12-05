@@ -196,6 +196,43 @@ export function useRegenerateFormSlug(): MutationResult<string, Form> {
   )
 }
 
+export interface DuplicateFormArguments {
+  readonly id: string
+  /** Absent copies the form as `<name> (copy)`. */
+  readonly name?: string | undefined
+}
+
+/**
+ * Copies a form with its fields and settings. The copy starts paused, with a new
+ * slug.
+ *
+ * Not optimistic: the copy has no id until the server makes one, and the page
+ * opens the copy from the answer. The list is refetched so the copy shows in it.
+ */
+export function useDuplicateForm(): MutationResult<DuplicateFormArguments, Form> {
+  const client = useApiClient()
+  const queryClient = useQueryClient()
+  const mutation = useMutation({
+    mutationFn: ({ id, name }: DuplicateFormArguments) =>
+      client.post(`/forms/${id}/duplicate`, name === undefined ? {} : { name }, formSchema.parse),
+    onSuccess: (form) => {
+      queryClient.setQueryData(['forms', 'detail', form.id], form)
+    },
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: ['forms', 'list'] })
+    },
+  })
+
+  return {
+    run: (input) => {
+      mutation.mutate(input)
+    },
+    runAsync: (input) => mutation.mutateAsync(input),
+    isPending: mutation.isPending,
+    error: toError(mutation.error),
+  }
+}
+
 /** Deletes the form, and by cascade its fields and its submissions. */
 export function useDeleteForm(): MutationResult<string, void> {
   return forms.useRemove()
