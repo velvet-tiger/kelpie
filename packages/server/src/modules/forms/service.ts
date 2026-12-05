@@ -200,7 +200,7 @@ export interface FormsService {
   regenerateSlug(actor: Actor, id: string): Promise<FormView>
   /**
    * Copies a form with its fields and settings. The copy is paused, takes a new
-   * slug and new field ids, and has no submissions or blocked senders.
+   * slug and new field ids, and has no submissions.
    *
    * The copy goes through `create`, so it meets the checks a new form meets.
    */
@@ -565,8 +565,7 @@ function duplicateFieldDraft(field: FormFieldView): FieldDraft {
  * The create input for a copy of `source`, named `name`.
  *
  * Every setting carries over unchanged. The copy is paused and takes a random
- * slug. Submissions and blocked senders are not part of a create, so they are
- * not copied.
+ * slug. Submissions are not part of a create, so they are not copied.
  */
 function duplicateInputFrom(source: FormView, name: string): CreateFormInput {
   return {

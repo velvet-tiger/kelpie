@@ -761,6 +761,7 @@ describe.skipIf(connectionString === undefined)('mcp', () => {
       const reader = await mintKey(acme.cookie, ['forms:read', 'workspace:read'])
 
       expect((await callToolError('forms_regenerate_slug', { id: 'frm_none' }, reader)).code).toBe('forbidden')
+      expect((await callToolError('forms_duplicate', { id: 'frm_none' }, reader)).code).toBe('forbidden')
       expect(
         (await callToolError('workspace_members_set_role', { member_id: 'mem_none', role: 'member' }, reader)).code,
       ).toBe('forbidden')
@@ -845,6 +846,47 @@ describe.skipIf(connectionString === undefined)('mcp', () => {
       expect(error.details).toEqual(
         expect.arrayContaining([{ field: 'nickname', message: 'Unknown field' }]),
       )
+    })
+
+    it('copies a form through forms_duplicate, under the default name or the one given', async () => {
+      const source = readRecord(
+        await callTool('forms_create', {
+          name: 'Website contact',
+          fields: [
+            { label: 'Name', type: 'text', map_to: 'person.name', required: true },
+            { label: 'Email', type: 'email', map_to: 'person.email', required: true },
+          ],
+        }),
+      )
+      const id = readString(source, 'id')
+
+      const copy = readRecord(await callTool('forms_duplicate', { id }))
+      const named = readRecord(await callTool('forms_duplicate', { id, name: 'Spring contact' }))
+
+      expect(copy.name).toBe('Website contact (copy)')
+      expect(copy.status).toBe('paused')
+      expect(named.name).toBe('Spring contact')
+
+      const sourceFieldIds = (source.fields as { id: string }[]).map((field) => field.id)
+
+      expect((copy.fields as { id: string }[]).map((field) => field.id)).not.toEqual(
+        expect.arrayContaining(sourceFieldIds),
+      )
+    })
+
+    it('refuses a key the duplicate body does not allow with a validation failure', async () => {
+      const id = readString(
+        readRecord(
+          await callTool('forms_create', {
+            name: 'Website contact',
+            fields: [{ label: 'Email', type: 'email', map_to: 'person.email', required: true }],
+          }),
+        ),
+        'id',
+      )
+      const error = await callToolError('forms_duplicate', { id, slug: 'taken' })
+
+      expect(error.code).toBe('validation_failed')
     })
 
     it('refuses an unknown tool as a protocol error, not a tool result', async () => {

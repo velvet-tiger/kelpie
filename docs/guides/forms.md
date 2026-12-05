@@ -10,6 +10,8 @@ Forms are Kelpie's one public surface. Submissions arrive from strangers' browse
 
 A form's detail page has five tabs: **Submissions**, **Fields**, **Actions**, **Settings**, and **Embed**. The field builder supports text, email, textarea, and select fields, dragged into order. What a field *maps to* decides what a submission writes. **Settings** holds the public form title (defaults to the form name; shown as the heading on the hosted/embedded page), thank-you copy, status, and the public key. The workspace name appears above that title on the public page.
 
+Press **Duplicate** in a form's header to copy its fields and settings into a new form, which starts paused with a new slug and no submissions.
+
 The builder is the one screen in Kelpie that saves explicitly rather than as you type — press Save when the field list is right. It refuses to save an invalid list and shows the reason beside the field responsible.
 
 <!-- screenshot: form field builder -->

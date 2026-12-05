@@ -627,6 +627,13 @@ describe.skipIf(connectionString === undefined)('forms', () => {
   })
 
   describe('duplicating a form', () => {
+    /** The ids of the forms a caller lists, so a test can show a write did not happen. */
+    async function idsIn(cookie: string): Promise<string[]> {
+      const response = await client.send('GET', '/v1/forms', { cookie })
+
+      return readList(await response.json()).map((row) => String(row.id))
+    }
+
     /** Copies a form as the owner, or with a bearer key when one is given. */
     function duplicate(
       form: Record<string, unknown>,
@@ -656,6 +663,24 @@ describe.skipIf(connectionString === undefined)('forms', () => {
       })
 
       return readRecord(await response.json())
+    }
+
+    /** The stage of a kind at a position in the pipeline's order. */
+    async function stageAt(kind: string, position: number): Promise<string> {
+      const response = await client.send('GET', `/v1/pipeline_stages?kind=${kind}`, {
+        cookie: acme.cookie,
+      })
+
+      return readString(readList(await response.json())[position] ?? {}, 'id')
+    }
+
+    /** The workspace's owner, the one member a new workspace has. */
+    async function ownerMemberId(): Promise<string> {
+      const response = await client.send('GET', `/v1/workspaces/${acme.workspaceId}/members`, {
+        cookie: acme.cookie,
+      })
+
+      return readString(readList(await response.json())[0] ?? {}, 'id')
     }
 
     async function firstStage(kind: string): Promise<string> {
@@ -727,6 +752,7 @@ describe.skipIf(connectionString === undefined)('forms', () => {
         },
       })
       const opportunityId = readString(await opportunity.json(), 'id')
+      const owner = await ownerMemberId()
 
       return createForm({
         description: 'Leads from the website',
@@ -741,6 +767,7 @@ describe.skipIf(connectionString === undefined)('forms', () => {
             options: [
               { key: 'pro', value: 'Pro' },
               { key: 'team', value: 'Team' },
+              { key: '10', value: '10', value_type: 'number' },
             ],
           },
           {
@@ -766,24 +793,33 @@ describe.skipIf(connectionString === undefined)('forms', () => {
         create_opportunity: true,
         opportunity_kind: 'Accelerator',
         opportunity_stage_id: await firstStage('opportunity'),
+        opportunity_owner_id: owner,
         opportunity_name_template: '{{person.name}} via website',
         create_partnership: true,
         partnership_kind: 'Reseller',
         partnership_stage_id: await firstStage('partnership'),
+        partnership_name_template: 'Partner with {{company.name}}',
+        partnership_owner_id: owner,
         create_enquiry: true,
         enquiry_source: 'Website',
+        enquiry_stage_id: await stageAt('enquiry', 1),
+        enquiry_name_template: 'Enquiry from {{person.name}}',
+        enquiry_owner_id: owner,
         person_tags: ['website'],
         company_tags: ['inbound'],
         list_ids: [listId],
         attach_targets: [{ target_type: 'opportunity', target_id: opportunityId }],
         notify_email: true,
-        notify_recipients: [{ kind: 'address', address: 'team@example.com' }],
+        notify_recipients: [
+          { kind: 'address', address: 'team@example.com' },
+          { kind: 'member', member_id: owner },
+        ],
         notify_subject: 'New enquiry',
         notify_body: 'A new enquiry arrived.',
         auto_reply: true,
         auto_reply_subject: 'Thanks',
         auto_reply_body: 'We have your message.',
-        auto_reply_reply_to: { kind: 'address', address: 'hello@example.com' },
+        auto_reply_reply_to: { kind: 'member', member_id: owner },
         require_spam_check: true,
       })
     }
@@ -863,10 +899,6 @@ describe.skipIf(connectionString === undefined)('forms', () => {
       const form = await createForm()
       const other = await client.owner('beth@example.com')
       // A new workspace starts with starter forms, so the test compares ids before and after.
-      const idsIn = async (cookie: string): Promise<string[]> =>
-        readList(await (await client.send('GET', '/v1/forms', { cookie })).json()).map((row) =>
-          String(row.id),
-        )
       const acmeBefore = await idsIn(acme.cookie)
       const otherBefore = await idsIn(other.cookie)
 
@@ -879,6 +911,32 @@ describe.skipIf(connectionString === undefined)('forms', () => {
       expect(missing.status).toBe(404)
       expect(await idsIn(acme.cookie)).toEqual(acmeBefore)
       expect(await idsIn(other.cookie)).toEqual(otherBefore)
+    })
+
+    it('refuses a copy whose field maps to a custom field deleted since, and copies nothing', async () => {
+      const field = await client.send('POST', '/v1/custom_fields', {
+        cookie: acme.cookie,
+        body: { object_type: 'person', key: 'topic', label: 'Topic', type: 'text' },
+      })
+
+      expect(field.status).toBe(201)
+
+      const source = await createForm({
+        fields: [
+          ...CONTACT_FIELDS,
+          { label: 'Topic', type: 'text', map_to: 'person.custom_fields.topic' },
+        ],
+      })
+      const before = await idsIn(acme.cookie)
+      const removed = await client.send(
+        'DELETE',
+        `/v1/custom_fields/${readString(await field.json(), 'id')}`,
+        { cookie: acme.cookie },
+      )
+
+      expect(removed.status).toBe(204)
+      expect((await duplicate(source)).status).toBe(422)
+      expect(await idsIn(acme.cookie)).toEqual(before)
     })
 
     it('refuses a key without forms write, and takes one with it', async () => {
