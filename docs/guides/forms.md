@@ -4,11 +4,11 @@ Embeddable forms for your website that write straight into the CRM: a submission
 
 ## What a form is
 
-Forms are Kelpie's one public surface. Submissions arrive from strangers' browsers with no login, identified only by the form's public key. Everything else in Kelpie requires credentials.
+Forms are Kelpie's one public surface. Submissions arrive from strangers' browsers with no login, identified only by the workspace id and the form's slug. Everything else in Kelpie requires credentials.
 
 ## Building a form
 
-A form's detail page has five tabs: **Submissions**, **Fields**, **Actions**, **Settings**, and **Embed**. The field builder supports text, email, textarea, and select fields, dragged into order. What a field *maps to* decides what a submission writes. **Settings** holds the public form title (defaults to the form name; shown as the heading on the hosted/embedded page), thank-you copy, status, and the public key. The workspace name appears above that title on the public page.
+A form's detail page has five tabs: **Submissions**, **Fields**, **Actions**, **Settings**, and **Embed**. The field builder supports text, email, textarea, and select fields, dragged into order. What a field *maps to* decides what a submission writes. **Settings** holds the public form title (defaults to the form name; shown as the heading on the hosted/embedded page), thank-you copy, status, and the slug. The workspace name appears above that title on the public page.
 
 Press **Duplicate** in a form's header to copy its fields and settings into a new form, which starts paused with a new slug and no submissions.
 
