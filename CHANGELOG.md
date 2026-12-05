@@ -8,7 +8,7 @@ The packages share one version and release together. An assembly pins core, and 
 
 While the major version is `0`, a minor bump may break the API.
 
-## [Unreleased]
+## [0.29.0] - 2026-12-05
 
 ### Added
 
@@ -18,6 +18,14 @@ While the major version is `0`, a minor bump may break the API.
   ids, and it has no submissions. The MCP tool `forms_duplicate` mirrors the
   route, and the route needs `forms:write`. The form page has a Duplicate
   button.
+
+### Changed
+
+- **The `ai` module uses `@anthropic-ai/sdk` 1.x.** `@kelpie/server` now
+  depends on `@anthropic-ai/sdk` `^1.16.0` instead of `^0.128.0`. The module
+  turns off the SDK's own retries on the messages call. SDK 1.x sends a request
+  again when its response was cut off mid-body, which could bill the same agent
+  run twice.
 
 ## [0.28.0] - 2026-12-03
 
