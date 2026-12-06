@@ -4,7 +4,7 @@ import postgres from 'postgres'
 import type { Environment } from '../lib/config.ts'
 import { connectDatabase } from '../lib/database.ts'
 import type { DatabaseConnection } from '../lib/database.ts'
-import { createLogger } from '../lib/logger.ts'
+import { createCaptureTransport, createLogger } from '../lib/logger.ts'
 import { coreModules } from '../modules/core.ts'
 import { createJobsRuntime } from '../runtime/jobs.ts'
 import type { JobsRuntime } from '../runtime/jobs.ts'
@@ -27,7 +27,7 @@ import { TEST_EMAIL_FROM, TEST_EMAIL_PROVIDER, createTestServices } from './serv
  * millisecond. Deletes run children-first so no foreign key is ever violated.
  */
 
-const silentLogger = createLogger({ level: 'error', transports: [] })
+const silentLogger = createLogger({ level: 'error', transports: [createCaptureTransport(() => undefined)] })
 
 export interface TestDatabase extends DatabaseConnection {
   /** Empties every table. Cheaper than truncating or re-migrating between tests. */

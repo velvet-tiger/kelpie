@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { ConfigurationError, loadConfig } from '../lib/config.ts'
 import type { KelpieConfig } from '../lib/config.ts'
 import { createIdFactory } from '../lib/ids.ts'
-import { createLogger } from '../lib/logger.ts'
+import { createCaptureTransport, createLogger } from '../lib/logger.ts'
 import { SecretDecryptionError, createSecretCipher } from '../lib/secrets.ts'
 import type { SecretCipher, SecretEncryptionConfig } from '../lib/secrets.ts'
 import type { Transaction } from '../runtime/transaction.ts'
@@ -522,7 +522,7 @@ describe.skipIf(connectionString === undefined)('re-sealing stored secrets', () 
  */
 describe.skipIf(connectionString === undefined)('runReseal', () => {
   let database: TestDatabase
-  const silentLogger = createLogger({ level: 'error', transports: [] })
+  const silentLogger = createLogger({ level: 'error', transports: [createCaptureTransport(() => undefined)] })
 
   beforeAll(async () => {
     if (connectionString === undefined) {

@@ -3,7 +3,7 @@ import type { Database } from '../lib/database.ts'
 import type { EmailMessage, EmailSender } from '../lib/email.ts'
 import { createIdFactory } from '../lib/ids.ts'
 import type { IdFactory } from '../lib/ids.ts'
-import { createLogger } from '../lib/logger.ts'
+import { createCaptureTransport, createLogger } from '../lib/logger.ts'
 import type { SecretEncryptionConfig } from '../lib/secrets.ts'
 import { createEventBus } from '../runtime/events.ts'
 import type { EventBus } from '../runtime/events.ts'
@@ -87,7 +87,7 @@ function createCollectingEmailSender(): { sender: EmailSender; sent: EmailMessag
 }
 
 export function createTestServices(options: TestServicesOptions = {}): TestServices {
-  const logger = createLogger({ level: 'error', transports: [] })
+  const logger = createLogger({ level: 'error', transports: [createCaptureTransport(() => undefined)] })
   const db = options.db ?? connectDatabase(UNUSED_DATABASE_URL, logger).db
   const events = options.events ?? createEventBus(logger)
   const createId = options.createId ?? createIdFactory()

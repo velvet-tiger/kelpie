@@ -1,5 +1,5 @@
 import type { EnqueueOptions, JobDefinition, JobHandle, JobRegistry } from '../lib/jobs.ts'
-import { createLogger } from '../lib/logger.ts'
+import { createCaptureTransport, createLogger } from '../lib/logger.ts'
 import type { EnqueueOnTransaction } from '../runtime/transaction.ts'
 
 /**
@@ -90,7 +90,7 @@ export function createMemoryJobQueue(): MemoryJobQueue {
   }
 }
 
-const silentLogger = createLogger({ level: 'error', transports: [] })
+const silentLogger = createLogger({ level: 'error', transports: [createCaptureTransport(() => undefined)] })
 
 export interface RunJobsOptions {
   /** The `lastAttempt` each handler gets. Default false. */

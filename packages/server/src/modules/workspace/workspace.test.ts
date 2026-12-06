@@ -11,7 +11,7 @@ import { createTestServices } from '../../testing/services.ts'
 import { PermanentEmailError } from '../../lib/email.ts'
 import type { EmailMessage, EmailSender } from '../../lib/email.ts'
 import { UNIQUE_VIOLATION, postgresErrorCode } from '../../lib/database.ts'
-import { createLogger } from '../../lib/logger.ts'
+import { createCaptureTransport, createLogger } from '../../lib/logger.ts'
 import { hashToken } from '../../lib/tokens.ts'
 import { createEntitlementRegistry } from '../../runtime/entitlements.ts'
 import type { AnyEventEnvelope } from '../../runtime/events.ts'
@@ -1960,7 +1960,7 @@ describe.skipIf(connectionString === undefined)('workspaces', () => {
       await definition.onDeadLetter({
         id: 'job_dead',
         data: definition.schema.parse(job.data),
-        log: createLogger({ level: 'error', transports: [] }),
+        log: createLogger({ level: 'error', transports: [createCaptureTransport(() => undefined)] }),
       })
     }
 

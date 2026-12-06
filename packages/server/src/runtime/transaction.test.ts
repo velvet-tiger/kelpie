@@ -3,7 +3,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
 import { createIdFactory } from '../lib/ids.ts'
-import { createLogger } from '../lib/logger.ts'
+import { createCaptureTransport, createLogger } from '../lib/logger.ts'
 import { people } from '../modules/people/schema.ts'
 import { connectTestDatabase, testDatabaseUrl } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
@@ -22,7 +22,7 @@ import type { TransactionScope } from './transaction.ts'
 
 const connectionString = testDatabaseUrl(process.env)
 const createId = createIdFactory()
-const silentLogger = createLogger({ level: 'error', transports: [] })
+const silentLogger = createLogger({ level: 'error', transports: [createCaptureTransport(() => undefined)] })
 const TEST_EVENT_NAME = 'runtime.person.created'
 
 describe.skipIf(connectionString === undefined)('createTransactionScope', () => {

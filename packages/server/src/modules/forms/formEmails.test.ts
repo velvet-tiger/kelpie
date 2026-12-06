@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import { PermanentEmailError } from '../../lib/email.ts'
 import type { EmailMessage, EmailSender } from '../../lib/email.ts'
-import { createLogger } from '../../lib/logger.ts'
+import { createCaptureTransport, createLogger } from '../../lib/logger.ts'
 import { createTestApp } from '../../testing/app.ts'
 import type { TestApp } from '../../testing/app.ts'
 import { createTestClient, readList, readRecord, readString } from '../../testing/client.ts'
@@ -29,7 +29,7 @@ import { formEmailSends, formSubmissions, forms } from './schema.ts'
  */
 
 const connectionString = testDatabaseUrl(process.env)
-const silentLogger = createLogger({ level: 'error', transports: [] })
+const silentLogger = createLogger({ level: 'error', transports: [createCaptureTransport(() => undefined)] })
 
 const CONTACT_FIELDS = [
   { label: 'Name', type: 'text', map_to: 'person.name', required: true },

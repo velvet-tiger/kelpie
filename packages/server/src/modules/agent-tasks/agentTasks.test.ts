@@ -1366,7 +1366,7 @@ describe.skipIf(connectionString === undefined)('agent tasks', () => {
         // handler fails the run before the POST answers.
         await engine.failAbandonedRun(
           { workspaceId: acme.workspaceId, runId: first.runId, targetType: 'company' },
-          createLogger({ level: 'error', transports: [] }),
+          createLogger({ level: 'error', transports: [createCaptureTransport(() => undefined)] }),
         )
 
         return DELIVERED
@@ -1389,7 +1389,7 @@ describe.skipIf(connectionString === undefined)('agent tasks', () => {
     it.each(['queued', 'running'] as const)('fails a run left %s by a dispatch that never finished, once', async (status) => {
       const { runId, agent } = await directDispatch(send)
       const { engine } = directEngine(send)
-      const log = createLogger({ level: 'error', transports: [] })
+      const log = createLogger({ level: 'error', transports: [createCaptureTransport(() => undefined)] })
 
       await database.db.update(agentRuns).set({ status }).where(eq(agentRuns.id, runId))
 
@@ -1415,7 +1415,7 @@ describe.skipIf(connectionString === undefined)('agent tasks', () => {
 
       const { engine } = directEngine(send)
 
-      await engine.failAbandonedRun({ workspaceId: acme.workspaceId, runId, targetType: 'company' }, createLogger({ level: 'error', transports: [] }))
+      await engine.failAbandonedRun({ workspaceId: acme.workspaceId, runId, targetType: 'company' }, createLogger({ level: 'error', transports: [createCaptureTransport(() => undefined)] }))
 
       expect((await runRow(runId))?.status).toBe('succeeded')
     })

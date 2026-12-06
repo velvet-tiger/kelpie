@@ -2,7 +2,7 @@ import type { KelpieEvent } from '@kelpie/schemas'
 import { describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
-import { createLogger } from '../../lib/logger.ts'
+import { createCaptureTransport, createLogger } from '../../lib/logger.ts'
 import { createEventBus } from '../../runtime/events.ts'
 import type { EventBus } from '../../runtime/events.ts'
 import { subscribeDeliverableEvents, translateEnvelopeEvent } from './payloads.ts'
@@ -17,7 +17,7 @@ import type { WebhookEventPayload } from './payloads.ts'
  */
 
 function silentBus(): EventBus {
-  return createEventBus(createLogger({ level: 'error', transports: [] }))
+  return createEventBus(createLogger({ level: 'error', transports: [createCaptureTransport(() => undefined)] }))
 }
 
 function envelope<Data>(

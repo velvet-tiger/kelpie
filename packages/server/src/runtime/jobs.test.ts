@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
 import { createIdFactory } from '../lib/ids.ts'
-import { createLogger } from '../lib/logger.ts'
+import { createCaptureTransport, createLogger } from '../lib/logger.ts'
 import { connectTestDatabase, testDatabaseUrl } from '../testing/database.ts'
 import type { TestDatabase } from '../testing/database.ts'
 import { insertWorkspaceFixture } from '../testing/fixtures.ts'
@@ -25,7 +25,7 @@ import { createTransactionScope } from './transaction.ts'
  */
 
 const connectionString = testDatabaseUrl(process.env)
-const silentLogger = createLogger({ level: 'error', transports: [] })
+const silentLogger = createLogger({ level: 'error', transports: [createCaptureTransport(() => undefined)] })
 const createId = createIdFactory()
 
 async function waitFor(

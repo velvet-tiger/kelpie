@@ -6,7 +6,7 @@ import { createCaptureTransport, createLogger } from '../lib/logger.ts'
 import { checkEventCycle, createEventBus } from './events.ts'
 
 function silentBus(): ReturnType<typeof createEventBus> {
-  return createEventBus(createLogger({ level: 'error', transports: [] }))
+  return createEventBus(createLogger({ level: 'error', transports: [createCaptureTransport(() => undefined)] }))
 }
 
 function envelope<Data>(

@@ -5,7 +5,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { z } from 'zod'
 
 import { AppError } from '../../lib/errors.ts'
-import { createLogger } from '../../lib/logger.ts'
+import { createCaptureTransport, createLogger } from '../../lib/logger.ts'
 import type { ListQueryParameters, Page } from '../../lib/pagination.ts'
 import { createEntitlementRegistry } from '../../runtime/entitlements.ts'
 import type { EntitlementRegistry } from '../../runtime/entitlements.ts'
@@ -334,7 +334,7 @@ describe.skipIf(connectionString === undefined)('bulk actions', () => {
     await definition.handler({
       id: 'job_test',
       data,
-      log: createLogger({ level: 'error', transports: [] }),
+      log: createLogger({ level: 'error', transports: [createCaptureTransport(() => undefined)] }),
       signal,
       ...(shutdown === undefined ? {} : { shutdown }),
       lastAttempt,

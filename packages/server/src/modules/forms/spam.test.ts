@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 
 import type { CaptchaProvider } from '../../lib/captcha.ts'
-import { createLogger } from '../../lib/logger.ts'
+import { createCaptureTransport, createLogger } from '../../lib/logger.ts'
 import type { KelpieModule } from '../../runtime/module.ts'
 import { createTestApp } from '../../testing/app.ts'
 import type { TestApp } from '../../testing/app.ts'
@@ -79,7 +79,7 @@ describe('spam tokens', () => {
 })
 
 describe('spam check', () => {
-  const log = createLogger({ level: 'error', transports: [] })
+  const log = createLogger({ level: 'error', transports: [createCaptureTransport(() => undefined)] })
   const on = { id: 'form_1', requireSpamCheck: true }
 
   function build(provider?: CaptchaProvider): {

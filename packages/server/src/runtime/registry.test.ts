@@ -86,7 +86,7 @@ const doorwayModule: KelpieModule = {
 }
 
 function silentLogger(): ReturnType<typeof createLogger> {
-  return createLogger({ level: 'error', transports: [] })
+  return createLogger({ level: 'error', transports: [createCaptureTransport(() => undefined)] })
 }
 
 describe('module routes', () => {
