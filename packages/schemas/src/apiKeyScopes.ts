@@ -330,24 +330,65 @@ export function apiKeyScopeRisk(scope: ApiKeyRiskScope): string {
 }
 
 /**
- * UI groupings for the custom scope picker. `decisions:commit` is not in a
- * group: the picker shows it apart, because no resource owns it.
+ * One row of the custom scope picker: a resource and the scopes it has.
+ * `write` and `delete` are left out where the resource has no such scope.
  */
-export const API_KEY_SCOPE_GROUPS: readonly {
+export interface ApiKeyScopeResourceRow {
   readonly label: string
-  readonly scopes: readonly ApiKeyGranularScope[]
-}[] = [
+  readonly read: ApiKeyGranularScope
+  readonly write?: ApiKeyGranularScope
+  readonly delete?: ApiKeyGranularScope
+}
+
+/** One block of the custom scope picker, holding one row per resource. */
+export interface ApiKeyScopeGroup {
+  readonly label: string
+  readonly resources: readonly ApiKeyScopeResourceRow[]
+}
+
+/**
+ * The row label is the read label without its verb, so a row and its
+ * checkboxes always name the resource the same way.
+ */
+function resourceRowLabel(read: ApiKeyGranularScope): string {
+  return API_KEY_SCOPE_LABELS[read].replace(' (read)', '')
+}
+
+function readRow(resource: ReadableResource): ApiKeyScopeResourceRow {
+  const read = readScope(resource)
+
+  return { label: resourceRowLabel(read), read }
+}
+
+function writableRow(resource: WritableResource): ApiKeyScopeResourceRow {
+  return { ...readRow(resource), write: writeScope(resource) }
+}
+
+function objectDataRow(resource: ObjectDataResource): ApiKeyScopeResourceRow {
+  return { ...writableRow(resource), delete: deleteScope(resource) }
+}
+
+/**
+ * UI groupings for the custom scope picker, one row per resource. Object data
+ * lists the object resources in their constant order, then the read-only
+ * surfaces. `decisions:commit` is not in a group: the picker shows it apart,
+ * because no resource owns it.
+ */
+export const API_KEY_SCOPE_GROUPS: readonly ApiKeyScopeGroup[] = [
   {
     label: 'Object data',
-    scopes: [...OBJECT_DATA_READ_SCOPES, ...OBJECT_DATA_WRITE_SCOPES, ...OBJECT_DATA_DELETE_SCOPES],
+    resources: [
+      ...API_KEY_OBJECT_DATA_RESOURCES.map((resource) => objectDataRow(resource)),
+      ...API_KEY_OBJECT_READ_ONLY_RESOURCES.map((resource) => readRow(resource)),
+    ],
   },
   {
     label: 'Object config',
-    scopes: [...OBJECT_CONFIG_READ_SCOPES, ...OBJECT_CONFIG_WRITE_SCOPES],
+    resources: API_KEY_OBJECT_CONFIG_RESOURCES.map((resource) => writableRow(resource)),
   },
   {
     label: 'Workspace admin',
-    scopes: [...ADMIN_READ_SCOPES, ...ADMIN_WRITE_SCOPES],
+    resources: API_KEY_ADMIN_RESOURCES.map((resource) => writableRow(resource)),
   },
 ]
 

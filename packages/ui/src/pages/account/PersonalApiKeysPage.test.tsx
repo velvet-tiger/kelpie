@@ -335,9 +335,13 @@ describe('PersonalApiKeysPage', () => {
     expect((screen.getByRole('checkbox', { name: 'People (delete)' }) as HTMLInputElement).checked).toBe(true)
 
     // Every ticked box on the page, by its label, except the name of a mode.
+    // Grid boxes carry their label in aria-label; the others sit in a label element.
     const ticked = (screen.getAllByRole('checkbox') as HTMLInputElement[])
       .filter((input) => input.checked)
-      .map((input) => input.closest('label')?.firstElementChild?.nextSibling?.textContent ?? '')
+      .map(
+        (input) =>
+          input.getAttribute('aria-label') ?? input.closest('label')?.firstElementChild?.nextSibling?.textContent ?? '',
+      )
 
     await act(async () => {
       screen.getByRole('button', { name: 'Create' }).click()
@@ -379,6 +383,36 @@ describe('PersonalApiKeysPage', () => {
 
     expect(screen.queryByRole('button', { name: 'Hide custom scopes' })).toBeNull()
     expect((screen.getByRole('checkbox', { name: 'People (read)' }) as HTMLInputElement).checked).toBe(true)
+  })
+
+  it('lays each resource out on one row, with its boxes under the Read, Write and Delete headings', async () => {
+    renderPage({ keys: [] })
+
+    await act(async () => {
+      screen.getByRole('button', { name: 'Create key' }).click()
+    })
+
+    const objectData = screen.getByRole('table', { name: 'Object data' })
+    const headings = [...objectData.querySelectorAll('thead th')].map((cell) => cell.textContent)
+
+    expect(headings).toEqual(['Resource', 'Read', 'Write', 'Delete'])
+
+    // A cell with no scope stays empty, so each box sits under its own column.
+    const cellLabels = (resource: string): string[] => {
+      const row = within(objectData).getByText(resource, { selector: 'th' }).closest('tr')
+
+      return [...(row?.querySelectorAll('td') ?? [])].map(
+        (cell) => cell.querySelector('input')?.getAttribute('aria-label') ?? '',
+      )
+    }
+
+    expect(cellLabels('People')).toEqual(['People (read)', 'People (write)', 'People (delete)'])
+    expect(cellLabels('Activities')).toEqual(['Activities (read)', '', ''])
+
+    const objectConfig = screen.getByRole('table', { name: 'Object config' })
+    const configHeadings = [...objectConfig.querySelectorAll('thead th')].map((cell) => cell.textContent)
+
+    expect(configHeadings).toEqual(['Resource', 'Read', 'Write'])
   })
 
   it('names the sensitive scopes of a custom key in the list, and marks a full-access key', async () => {

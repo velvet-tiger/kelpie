@@ -527,6 +527,8 @@ export type {
   ApiKeyPresetScope,
   ApiKeyRiskScope,
   ApiKeyScope,
+  ApiKeyScopeGroup,
+  ApiKeyScopeResourceRow,
   ApiKeySensitiveScope,
 } from './apiKeyScopes.ts'
 

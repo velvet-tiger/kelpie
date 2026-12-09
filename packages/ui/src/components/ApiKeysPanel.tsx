@@ -1,4 +1,12 @@
-import type { ApiKey, ApiKeyGranularScope, ApiKeyKind, ApiKeyScope, CreatedApiKey } from '@kelpie/schemas'
+import type {
+  ApiKey,
+  ApiKeyGranularScope,
+  ApiKeyKind,
+  ApiKeyScope,
+  ApiKeyScopeGroup,
+  ApiKeyScopeResourceRow,
+  CreatedApiKey,
+} from '@kelpie/schemas'
 import {
   API_KEY_DEFAULT_SCOPES,
   API_KEY_OPT_IN_SCOPES,
@@ -43,7 +51,14 @@ const OPT_IN_SCOPES: readonly ApiKeyScope[] = API_KEY_OPT_IN_SCOPES
  */
 const PRESET_OPTIONS = API_KEY_PRESET_SCOPES.filter((scope) => scope !== 'write:all' && !OPT_IN_SCOPES.includes(scope))
 
-const GRID_SCOPES: ReadonlySet<ApiKeyScope> = new Set(API_KEY_SCOPE_GROUPS.flatMap((group) => group.scopes))
+/** The scopes a resource row offers, in read, write, delete order. */
+function rowScopes(row: ApiKeyScopeResourceRow): ApiKeyGranularScope[] {
+  return [row.read, row.write, row.delete].filter((scope): scope is ApiKeyGranularScope => scope !== undefined)
+}
+
+const GRID_SCOPES: ReadonlySet<ApiKeyScope> = new Set(
+  API_KEY_SCOPE_GROUPS.flatMap((group) => group.resources.flatMap(rowScopes)),
+)
 
 /**
  * The extra permissions that the custom grid has no tick box for, by name or
@@ -322,26 +337,12 @@ function CreateKeyModal({
                       <p className="mb-1.5 text-[11px] font-medium tracking-wide text-ink-muted uppercase">
                         {group.label}
                       </p>
-                      <div className="grid grid-cols-1 gap-1 sm:grid-cols-2">
-                        {group.scopes.map((scope) => (
-                          <label
-                            key={scope}
-                            className={`flex items-center gap-2 text-[12px] ${
-                              accessMode === 'presets' ? 'text-ink-muted' : 'text-ink'
-                            }`}
-                          >
-                            <input
-                              type="checkbox"
-                              checked={isScopeChecked(scope)}
-                              disabled={accessMode === 'presets'}
-                              onChange={() => {
-                                toggleCustom(scope)
-                              }}
-                            />
-                            {API_KEY_SCOPE_LABELS[scope]}
-                          </label>
-                        ))}
-                      </div>
+                      <ScopeGroupTable
+                        group={group}
+                        disabled={accessMode === 'presets'}
+                        isChecked={isScopeChecked}
+                        onToggle={toggleCustom}
+                      />
                     </div>
                   ))}
                   {accessMode === 'presets' && (
@@ -431,6 +432,82 @@ function CreateKeyModal({
         </form>
       </div>
     </div>
+  )
+}
+
+/**
+ * One block of the custom scope grid: a row per resource, with a column for
+ * each verb the block has. A cell the resource lacks stays empty.
+ */
+function ScopeGroupTable({
+  group,
+  disabled,
+  isChecked,
+  onToggle,
+}: {
+  readonly group: ApiKeyScopeGroup
+  readonly disabled: boolean
+  readonly isChecked: (scope: ApiKeyGranularScope) => boolean
+  readonly onToggle: (scope: ApiKeyGranularScope) => void
+}): React.JSX.Element {
+  const hasWrite = group.resources.some((row) => row.write !== undefined)
+  const hasDelete = group.resources.some((row) => row.delete !== undefined)
+
+  function box(scope: ApiKeyGranularScope | undefined): React.JSX.Element | null {
+    if (scope === undefined) {
+      return null
+    }
+
+    // Named by the full label, so a screen reader hears "People (read)" and
+    // not only the column the box sits under.
+    return (
+      <input
+        type="checkbox"
+        aria-label={API_KEY_SCOPE_LABELS[scope]}
+        checked={isChecked(scope)}
+        disabled={disabled}
+        onChange={() => {
+          onToggle(scope)
+        }}
+      />
+    )
+  }
+
+  return (
+    <table aria-label={group.label} className={`w-full text-[12px] ${disabled ? 'text-ink-muted' : 'text-ink'}`}>
+      <thead>
+        <tr className="text-[11px] font-medium text-ink-muted">
+          <th scope="col" className="pb-1 text-left font-medium">
+            Resource
+          </th>
+          <th scope="col" className="pb-1 text-center font-medium">
+            Read
+          </th>
+          {hasWrite && (
+            <th scope="col" className="pb-1 text-center font-medium">
+              Write
+            </th>
+          )}
+          {hasDelete && (
+            <th scope="col" className="pb-1 text-center font-medium">
+              Delete
+            </th>
+          )}
+        </tr>
+      </thead>
+      <tbody>
+        {group.resources.map((row) => (
+          <tr key={row.read} className="border-t border-border/60">
+            <th scope="row" className="py-1.5 pr-3 text-left font-normal">
+              {row.label}
+            </th>
+            <td className="text-center">{box(row.read)}</td>
+            {hasWrite && <td className="text-center">{box(row.write)}</td>}
+            {hasDelete && <td className="text-center">{box(row.delete)}</td>}
+          </tr>
+        ))}
+      </tbody>
+    </table>
   )
 }
 
