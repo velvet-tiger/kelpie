@@ -34,6 +34,8 @@ const MAX_COMPANIES = 5
 const MAX_PIPELINE_ITEMS = 3
 const MAX_SOURCES = 12
 const MAX_FINDINGS_LENGTH = 16_000
+/** The longest URL the wire schema in `@kelpie/schemas` accepts. */
+const MAX_URL_LENGTH = 2000
 
 const name = z.string().trim().min(1).max(500)
 const optionalText = (max: number): z.ZodType<string | undefined> =>
@@ -187,7 +189,7 @@ export const RESEARCH_REPLY_JSON_SCHEMA = z.toJSONSchema(researchReplySchema, { 
 export function normaliseUrl(raw: string): string | undefined {
   const trimmed = raw.trim()
 
-  if (trimmed.length === 0 || trimmed.length > 2000) {
+  if (trimmed.length === 0 || trimmed.length > MAX_URL_LENGTH) {
     return undefined
   }
 
@@ -211,7 +213,16 @@ export function normaliseUrl(raw: string): string | undefined {
       return undefined
     }
 
-    return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : undefined
+    if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+      return undefined
+    }
+
+    // Measured again once encoded: a non-ASCII character becomes up to twelve
+    // in percent-encoding, so a value under the limit can leave over it, and
+    // the wire schema would then fail the whole reply.
+    const normalised = url.toString()
+
+    return normalised.length > MAX_URL_LENGTH ? undefined : normalised
   } catch {
     return undefined
   }

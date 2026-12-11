@@ -217,10 +217,13 @@ export function scaffold(options: ScaffoldOptions): readonly string[] {
     const destination = join(options.directory, target)
 
     mkdirSync(dirname(destination), { recursive: true })
-    // The mode applies because the file is new: `assertWritable` refused a
-    // directory that held anything.
+    // The mode applies only to a file this call creates. `assertWritable`
+    // refused a directory that held anything, and `wx` makes that certain: a
+    // file that appeared since, such as a `.env` another process wrote with a
+    // wider mode, fails the write rather than keeping its mode.
     writeFileSync(destination, content, {
       mode: target === ENVIRONMENT_FILE ? OWNER_ONLY_MODE : DEFAULT_MODE,
+      flag: 'wx',
     })
   }
 

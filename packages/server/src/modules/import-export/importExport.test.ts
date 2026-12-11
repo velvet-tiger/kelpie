@@ -13,6 +13,7 @@ import { TEST_ENVIRONMENT } from '../../testing/environment.ts'
 import { createTestServices } from '../../testing/services.ts'
 import { activities } from '../activities/schema.ts'
 import { companies } from '../companies/schema.ts'
+import { consentPurposes } from '../consent-purposes/schema.ts'
 import { coreModules } from '../core.ts'
 import { deals } from '../deals/schema.ts'
 import { people } from '../people/schema.ts'
@@ -20,6 +21,7 @@ import { pipelineStages } from '../pipelines/schema.ts'
 import { positions } from '../positions/schema.ts'
 import { fileDigest } from './csv.ts'
 import { headersFor, templateHeadersFor } from './exportRows.ts'
+import { failUnlessCompleted } from './repository.ts'
 import { importJobRows, importJobs } from './schema.ts'
 
 /**
@@ -942,15 +944,36 @@ describe.skipIf(connectionString === undefined)('import and export', () => {
       const committed = await commit(jobId, csv)
 
       expect(committed).toMatchObject({ counts: { total: 2, create: 1, error: 1 } })
+      // The `details` of the error name the field, so the row keeps them.
       expect(committed.errors).toEqual([
-        { row: 3, field: '', message: 'That value does not match the custom field' },
+        { row: 3, field: 'custom_fields.tier', message: "Not one of the field's options" },
       ])
       expect(await storedRow(jobId, 3)).toEqual([
         {
           action: 'error',
-          errors: [{ field: '', message: 'That value does not match the custom field' }],
+          errors: [{ field: 'custom_fields.tier', message: "Not one of the field's options" }],
         },
       ])
+      expect(harness.logLines.filter((line) => line.includes('import row failed'))).toHaveLength(0)
+    })
+
+    /**
+     * Matched on name, two rows with two names are two creates in the
+     * forecast. They share a domain, so the second insert breaks the unique
+     * key. That is the caller's to correct, so the row says so.
+     */
+    it('tells the caller a row repeats the domain of an earlier row', async () => {
+      const csv = 'name,domain\nAcme,acme.com\nAcme Pty Ltd,acme.com'
+      const job = await createJob(csv, { match_key: 'name' })
+
+      expect(job).toMatchObject({ counts: { total: 2, create: 2, error: 0 } })
+
+      const committed = await commit(readString(job, 'id'), csv)
+      const message =
+        'Another company in this workspace already has this domain, perhaps from an earlier row of this file'
+
+      expect(committed).toMatchObject({ status: 'completed', counts: { total: 2, create: 1, error: 1 } })
+      expect(committed.errors).toEqual([{ row: 3, field: 'domain', message }])
       expect(harness.logLines.filter((line) => line.includes('import row failed'))).toHaveLength(0)
     })
   })
@@ -982,7 +1005,6 @@ describe.skipIf(connectionString === undefined)('import and export', () => {
 
       expect(lines).not.toContain('SECRETCELL')
       expect(lines).not.toContain('Failed query')
-      expect(lines).not.toContain('unhandled error')
     }
 
     it('fails only the row with a NUL in it, and the job still finishes', async () => {
@@ -1116,7 +1138,6 @@ describe.skipIf(connectionString === undefined)('import and export', () => {
 
       expect(lines).not.toContain('SECRETCELL')
       expect(lines).not.toContain('Failed query')
-      expect(lines).not.toContain('unhandled error')
 
       return harness.logLines
         .map((line) => readRecord(JSON.parse(line)))
@@ -1213,11 +1234,15 @@ describe.skipIf(connectionString === undefined)('import and export', () => {
       }
 
       expect(await jobs()).toEqual([])
+      // The app's handler logs it, with the request id and the frames of the stack.
       expect(errorLines()).toMatchObject([
         {
-          message: 'import request failed',
-          operation: 'create',
+          message: 'unhandled error',
+          method: 'POST',
+          path: '/v1/import/jobs',
+          requestId: expect.any(String),
           error: 'Error code=23514 constraint=test_never_pending table=import_jobs',
+          stack: expect.stringMatching(/^at /u),
         },
       ])
     })
@@ -1242,9 +1267,10 @@ describe.skipIf(connectionString === undefined)('import and export', () => {
 
       expect(errorLines()).toMatchObject([
         {
-          message: 'import request failed',
-          operation: 'commit',
-          jobId,
+          message: 'unhandled error',
+          method: 'POST',
+          path: `/v1/import/jobs/${jobId}/commit`,
+          requestId: expect.any(String),
           error: 'Error code=23514 constraint=test_never_committing table=import_jobs',
         },
       ])
@@ -1254,21 +1280,45 @@ describe.skipIf(connectionString === undefined)('import and export', () => {
 
     /**
      * A read and a delete go through the same rule. The id in the path has a
-     * NUL in it, which Postgres refuses in a query parameter.
+     * NUL in it, which Postgres refuses in a query parameter. No job has such
+     * an id, so it is a 404 and nothing is logged.
      */
-    it.each([
-      ['GET', 'get'],
-      ['DELETE', 'delete'],
-    ] as const)('keeps the query of a refused %s out of the log', async (method, operation) => {
+    it.each(['GET', 'DELETE'] as const)('answers 404 for a %s of a job id with a NUL in it', async (method) => {
       const response = await client.send(method, '/v1/import/jobs/imp_%00', { cookie: acme.cookie })
 
       expect(await errorOf(response)).toEqual({
-        status: 500,
-        error: { code: 'internal_error', message: 'Internal server error' },
+        status: 404,
+        error: { code: 'not_found', message: 'Not found' },
       })
-      expect(errorLines()).toMatchObject([
-        { message: 'import request failed', operation, error: 'Error code=22021' },
-      ])
+      expect(errorLines()).toEqual([])
+    })
+  })
+
+  /**
+   * A fault after the last row, such as the completion event failing, reaches
+   * the same handler as a fault halfway through. The records are written by
+   * then, so `completed` is the true account and stays.
+   */
+  describe('marking a job failed', () => {
+    const csv = 'name,domain\nAcme,acme.com'
+    const fault = { failureReason: 'The import failed because of a server error', updatedAt: new Date() }
+
+    it('leaves a completed job completed', async () => {
+      const jobId = readString(await importCsv(csv), 'id')
+
+      expect(await failUnlessCompleted(database.db, acme.workspaceId, jobId, fault)).toBeUndefined()
+      expect(
+        await database.db.select({ status: importJobs.status }).from(importJobs).where(eq(importJobs.id, jobId)),
+      ).toEqual([{ status: 'completed' }])
+    })
+
+    it('fails a job that has not completed', async () => {
+      const jobId = readString(await createJob(csv), 'id')
+
+      expect(await failUnlessCompleted(database.db, acme.workspaceId, jobId, fault)).toMatchObject({
+        status: 'failed',
+        failureReason: fault.failureReason,
+      })
     })
   })
 
@@ -1316,6 +1366,39 @@ describe.skipIf(connectionString === undefined)('import and export', () => {
           expect.objectContaining({ purpose_slug: 'newsletter', status: 'granted', source: 'import' }),
         ]),
       )
+    })
+
+    /** An explicit map that leaves the consent keys out maps no consent column, so it needs no purpose. */
+    it('takes an explicit People map without the consent keys and no purpose', async () => {
+      const job = await createJob('Who,Mail\nGrace Hopper,grace@acme.com', {
+        object: 'people',
+        column_map: JSON.stringify({ name: 'Who', email: 'Mail' }),
+      })
+
+      expect(job).toMatchObject({ status: 'ready', counts: { total: 1, create: 1, error: 0 } })
+    })
+
+    /**
+     * The delete sets the job's purpose to null, and the plan then grants
+     * nothing. The commit used to write the person and drop the consent with
+     * no word to the caller.
+     */
+    it('refuses to commit when the purpose was deleted after the dry run', async () => {
+      const purposeId = await createPurpose(acme.cookie)
+      const jobId = readString(await createJob(csv, { object: 'people', consent_purpose_id: purposeId }), 'id')
+
+      await database.db.delete(consentPurposes).where(eq(consentPurposes.id, purposeId))
+
+      const response = await sendCommit(jobId, csv)
+
+      expect(await refusalOf(response)).toEqual({
+        status: 409,
+        message: 'The consent purpose this job grants was deleted after the dry run',
+        details: [
+          { field: 'consent_purpose_id', message: 'Create a new job with a consent purpose that exists' },
+        ],
+      })
+      expect(await database.db.select().from(people).where(eq(people.email, 'grace@acme.com'))).toHaveLength(0)
     })
 
     it('refuses a purpose that does not exist', async () => {

@@ -8,6 +8,44 @@ The packages share one version and release together. An assembly pins core, and 
 
 While the major version is `0`, a minor bump may break the API.
 
+## [Unreleased]
+
+### Fixed
+
+- **Import: a duplicate the caller can correct no longer reads as a server
+  error.** A row that breaks a unique key at the commit, such as a second row
+  with a company domain an earlier row used, now names the field and says what
+  it repeats. A row error from a refusal written for the caller keeps the
+  fields its details name.
+- **Import: a deleted consent purpose is no longer dropped without a word.**
+  The commit of a People job whose purpose was deleted after the dry run is
+  refused with a `409`. An explicit People `column_map` without the consent
+  keys no longer needs a purpose.
+- **Import: a job that completed stays completed** when a fault follows the
+  last row, such as the completion event failing.
+- **Import: the file digest tells half of a surrogate pair apart from
+  U+FFFD**, so a commit cannot carry a file that differs from the dry-run file
+  in that one character. The digest of well-formed text is unchanged.
+- **A NUL in a request is no longer a `500`.** A path with a NUL in it is a
+  `404`. A NUL in a search term or in a text field is a `422`. A date with the
+  year `0000` is refused with a `422`.
+- **The server log keeps the SQL of a query error out.** The handler for an
+  unhandled error and the MCP tool handler log what the database said (the
+  SQLSTATE and the constraint) and the frames of the stack, never the message.
+  An import fault is now logged by those handlers, with the request id.
+- **CSV export: the formula rule applies after a `;` or a tab** inside a
+  cell, for a spreadsheet that splits on either. A cell with phone numbers
+  joined with `|` no longer gets the apostrophe.
+- **A module router's gate cannot be skipped** by a sub-router route whose
+  method and path joined to the key of another route.
+- The `ai` module drops a source URL that is over 2,000 characters once
+  encoded, rather than failing the whole reply.
+- The MCP `consent_purpose_id` argument has a maximum length.
+- Two joins check the workspace on the joined table as well: the upcoming
+  events on the dashboard, and the consents in a People export.
+- `create-kelpie` writes each file with the `wx` flag, so `.env` is always a
+  new file with mode `0600`.
+
 ## [0.29.0] - 2026-12-05
 
 ### Added

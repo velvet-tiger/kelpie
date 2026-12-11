@@ -29,6 +29,15 @@ describe('normaliseUrl', () => {
       expect(url === undefined || url.startsWith('https://')).toBe(true)
     }
   })
+
+  /** Percent-encoding makes the URL longer than what was typed; the wire schema reads the longer one. */
+  it('drops a URL that is over 2000 characters once encoded', () => {
+    const raw = `https://example.com/${'é'.repeat(400)}`
+
+    expect(raw.length).toBeLessThan(2000)
+    expect(normaliseUrl(raw)).toBeUndefined()
+    expect(normaliseUrl(`https://example.com/${'é'.repeat(100)}`)).toMatch(/^https:\/\/example\.com\//u)
+  })
 })
 
 describe('normaliseUrl', () => {

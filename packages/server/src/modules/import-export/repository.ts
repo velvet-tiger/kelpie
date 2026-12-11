@@ -1,4 +1,4 @@
-import { and, asc, eq, gt, inArray, sql } from 'drizzle-orm'
+import { and, asc, eq, gt, inArray, ne, sql } from 'drizzle-orm'
 import type { SQL } from 'drizzle-orm'
 import type { AnyPgColumn } from 'drizzle-orm/pg-core'
 
@@ -123,6 +123,36 @@ export async function updateJob(
     .returning()
 
   return updated
+}
+
+/**
+ * Marks a job failed unless it has already completed.
+ *
+ * A fault after the last row, such as the `imports.job.completed` event
+ * failing, reaches the same handler as a fault halfway through. The records
+ * are written by then, so `completed` is the true account and stays.
+ *
+ * @returns The failed row, or undefined when the job had completed or is gone.
+ */
+export async function failUnlessCompleted(
+  db: Queryable,
+  workspaceId: string,
+  id: string,
+  changes: Pick<ImportJobColumns, 'failureReason' | 'updatedAt'>,
+): Promise<ImportJobRecord | undefined> {
+  const [failed] = await db
+    .update(importJobs)
+    .set({ ...changes, status: 'failed' })
+    .where(
+      and(
+        eq(importJobs.workspaceId, workspaceId),
+        eq(importJobs.id, id),
+        ne(importJobs.status, 'completed'),
+      ),
+    )
+    .returning()
+
+  return failed
 }
 
 /**
@@ -756,7 +786,12 @@ async function readConsentsForExport(
       sortOrder: consentPurposes.sortOrder,
     })
     .from(personConsents)
-    .innerJoin(consentPurposes, eq(consentPurposes.id, personConsents.purposeId))
+    // The workspace on the joined table as well, so the export cannot name a
+    // purpose of another workspace even if a reference ever crossed one.
+    .innerJoin(
+      consentPurposes,
+      and(eq(consentPurposes.id, personConsents.purposeId), eq(consentPurposes.workspaceId, workspaceId)),
+    )
     .where(
       and(
         eq(personConsents.workspaceId, workspaceId),

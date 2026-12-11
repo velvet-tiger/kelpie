@@ -1,7 +1,9 @@
+import { createHash } from 'node:crypto'
+
 import { MAX_IMPORT_COLUMNS, MAX_IMPORT_ROWS } from '@kelpie/schemas'
 import { describe, expect, it } from 'vitest'
 
-import { CsvFormatError, csvLine, isStorableText, parseCsv, serialiseCsv } from './csv.ts'
+import { CsvFormatError, csvLine, fileDigest, isStorableText, parseCsv, serialiseCsv } from './csv.ts'
 
 describe('parseCsv', () => {
   it('reads a header row and keys every row by it', () => {
@@ -318,14 +320,30 @@ describe('serialiseCsv', () => {
       ['-2+3', "'-2+3"],
       ['-cmd', "'-cmd"],
       ['@SUM(A1)', "'@SUM(A1)"],
-      ['\t=1+1', "'\t=1+1"],
+      // The tab starts a part of its own too, for a spreadsheet that splits on it.
+      ['\t=1+1', "'\t'=1+1"],
       ['\r=1+1', '"\'\r=1+1"'],
-      ['+61 400 000 000|+61 2 9999 9999', "'+61 400 000 000|+61 2 9999 9999"],
+      ['+61 400 000 000|=cmd', "'+61 400 000 000|=cmd"],
+      // A spreadsheet that splits on `;` or a tab reads the formula as a cell of its own.
+      ['Acme;=HYPERLINK("x")', '"Acme;\'=HYPERLINK(""x"")"'],
+      ['Acme\t@SUM(A1)', "Acme\t'@SUM(A1)"],
+      ['a; =1+1', 'a; =1+1'],
+      ['=1;=2', "'=1;'=2"],
     ])('writes %j as %j', (value, cell) => {
       expect(csvLine([value])).toBe(`${cell}\n`)
     })
 
-    it.each(['+61 400 000 000', '+1 (555) 010-0199', '-12.5', '-1200', '+', '-'])(
+    it.each([
+      '+61 400 000 000',
+      '+1 (555) 010-0199',
+      '-12.5',
+      '-1200',
+      '+',
+      '-',
+      '+61 400 000 000|+61 2 9999 9999',
+      '+61 400 000 000|02 9999 9999',
+      'a;-12.5',
+    ])(
       'leaves %j alone, because a sign with no letter after it names nothing',
       (value) => {
         expect(csvLine([value])).toBe(`${value}\n`)
@@ -384,6 +402,10 @@ describe('serialiseCsv', () => {
       'Acme, Inc.',
       'Harbour "H" Lane',
       'a|b',
+      'a;=1+1',
+      "a;'=1+1",
+      'a;b;@SUM(A1)',
+      '+61 400 000 000|+61 2 9999 9999',
       '',
     ]
 
@@ -418,5 +440,24 @@ describe('serialiseCsv', () => {
 
       expect(parsed.rows[0]?.values.value).toBe(read)
     })
+  })
+})
+
+describe('fileDigest', () => {
+  it('keeps the UTF-8 digest of well-formed text, which jobs already store', () => {
+    expect(fileDigest('name\nAcme\n')).toBe(createHash('sha256').update('name\nAcme\n', 'utf8').digest('hex'))
+  })
+
+  /**
+   * UTF-8 writes half of a surrogate pair as U+FFFD, so the two files below
+   * once shared a digest, and a commit could carry the one the dry run never saw.
+   */
+  it('tells half of a surrogate pair apart from U+FFFD', () => {
+    expect(fileDigest('name\n\uD800\n')).not.toBe(fileDigest('name\n�\n'))
+    expect(fileDigest('name\n\uD800\n')).not.toBe(fileDigest('name\n\uDC00\n'))
+  })
+
+  it('gives a file with half of a surrogate pair the same digest each time', () => {
+    expect(fileDigest('name\n\uD800\n')).toBe(fileDigest('name\n\uD800\n'))
   })
 })
