@@ -5,6 +5,7 @@ import { cors } from 'hono/cors'
 import type { PublicRegion } from '@kelpie/schemas'
 
 import type { RuntimeMode } from './lib/config.ts'
+import { faultForLog, unstorableTextRefusal } from './lib/database.ts'
 import type { DatabaseProbe } from './lib/database.ts'
 import { createCrossSiteGuardMiddleware } from './lib/crossSiteGuard.ts'
 import { createBodyLimitMiddleware } from './lib/bodyLimit.ts'
@@ -161,6 +162,17 @@ export function createApp(dependencies: AppDependencies): Hono<AppBindings> {
   })
 
   app.use('*', securityHeadersMiddleware)
+
+  // No record has a NUL in its id, and Postgres refuses one in a query
+  // parameter, so a path that holds one names nothing. Answered here, before
+  // a route passes the id to a query that would fail as a `500`.
+  app.use('*', async (context, next) => {
+    if (/%00/u.test(new URL(context.req.url).pathname)) {
+      return context.json(toErrorBody(AppError.notFound()), 404)
+    }
+
+    await next()
+  })
 
   // Ahead of everything that reads a body, the login rate limit included.
   app.use('*', createBodyLimitMiddleware(MCP_ROUTE_PREFIX))
@@ -325,11 +337,18 @@ export function createApp(dependencies: AppDependencies): Hono<AppBindings> {
       return context.json(toErrorBody(error), error.status)
     }
 
+    const refusal = unstorableTextRefusal(error)
+
+    if (refusal !== undefined) {
+      return context.json(toErrorBody(refusal), refusal.status)
+    }
+
+    // Never `error.message` as it is: for a query error it holds the SQL and
+    // the parameters, which are what the caller typed.
     context.get('logger').error('unhandled error', {
       method: context.req.method,
       path: context.req.path,
-      error: error.message,
-      stack: error.stack,
+      ...faultForLog(error),
     })
     return context.json(internalErrorBody(), 500)
   })

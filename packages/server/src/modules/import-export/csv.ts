@@ -5,7 +5,8 @@ import { MAX_IMPORT_COLUMNS, MAX_IMPORT_ROWS } from '@kelpie/schemas'
 /**
  * RFC 4180 CSV, read and written.
  *
- * Ported from `mockups/src/data/importExport.ts` with two corrections. A blank
+ * Ported from the design mockups, which are not in this repository, with two
+ * corrections. A blank
  * line no longer shifts the numbering of every row after it, because a row
  * number is what an error message points the user at. And a file whose header
  * row repeats a name is refused rather than silently read as its last
@@ -28,9 +29,23 @@ import { MAX_IMPORT_COLUMNS, MAX_IMPORT_ROWS } from '@kelpie/schemas'
  * Not a security control. It answers "is this the file I forecast", not "who
  * sent it", so a plain digest is right and `lib/tokens.ts` — which is about
  * bearer secrets — is not the place for it.
+ *
+ * Well-formed text is hashed as UTF-8, which keeps the digest of every job
+ * dry-run before this rule. Text with half of a surrogate pair is not: UTF-8
+ * writes that half as U+FFFD, so two files that differ in that one character
+ * would share a digest, and a commit could carry a file the dry run never saw.
+ * Such text is hashed as its UTF-16 code units, which keep every half apart,
+ * behind a `0xff` byte. UTF-8 never holds that byte, so the two forms cannot
+ * give one digest.
  */
 export function fileDigest(csv: string): string {
-  return createHash('sha256').update(csv, 'utf8').digest('hex')
+  const hash = createHash('sha256')
+
+  if (!LONE_SURROGATE.test(csv)) {
+    return hash.update(csv, 'utf8').digest('hex')
+  }
+
+  return hash.update(Buffer.from([0xff])).update(Buffer.from(csv, 'utf16le')).digest('hex')
 }
 
 export interface CsvRow {
@@ -88,12 +103,21 @@ interface PhysicalRow {
 const FORMULA_START = /^'*[=+\-@\t\r]/u
 
 /**
- * A sign, then digits and the punctuation of a phone number or a negative
- * number. With no letter it cannot name a function, a cell or a program, so
- * `+61 400 000 000` and `-12.5` stay as they are. `+1+1` has a second `+` and
- * does not match.
+ * One number of a cell: an optional sign, then digits and the punctuation of a
+ * phone number or a negative number. A cell whose every `|`-joined part is one
+ * of these has no letter, so it cannot name a function, a cell or a program.
+ * `+61 400 000 000`, `-12.5` and the two phone numbers of `+61 400|+61 401`
+ * stay as they are. `+1+1` has a second `+` and does not match.
  */
-const SIGNED_NUMBER = /^[+-][0-9 ().-]*$/u
+const NUMBER_PART = /^[+-]?[0-9 ().-]*$/u
+
+/**
+ * Where a cell splits into parts for the formula rule: after each `;` and
+ * each tab. A spreadsheet that opens the file with either as its delimiter
+ * reads each part as a cell of its own, so a formula after one runs there even
+ * though the cell as a whole does not start with it.
+ */
+const PART_START = /(?<=[;\t])/u
 
 /**
  * The one header a row cannot hold.
@@ -148,18 +172,31 @@ const NEUTRALISED_FORMULA = /^'+[=+\-@\t\r]/u
  * apostrophe first, the spreadsheet reads the cell as text.
  */
 function neutraliseFormula(value: string): string {
-  return FORMULA_START.test(value) && !SIGNED_NUMBER.test(value) ? `'${value}` : value
+  return value
+    .split(PART_START)
+    .map((part) => (isFormula(part) ? `'${part}` : part))
+    .join('')
+}
+
+/** True when a spreadsheet would run this part of a cell. */
+function isFormula(part: string): boolean {
+  return FORMULA_START.test(part) && !part.split('|').every((number) => NUMBER_PART.test(number))
 }
 
 /**
- * The reverse of `neutraliseFormula`: removes the one apostrophe it added.
+ * The reverse of `neutraliseFormula`: removes the one apostrophe it added to
+ * each part.
  *
  * It looks at the cell as the file holds it, before any trim, because that is
- * where an export puts the apostrophe. A cell with white space in front of the
- * apostrophe was not written by `neutraliseFormula` and keeps it.
+ * where an export puts the apostrophe. A part with white space in front of the
+ * apostrophe was not written by `neutraliseFormula` and keeps it. An apostrophe
+ * adds no `;` or tab, so the cell splits into the same parts it was written in.
  */
 function restoreFormula(cell: string): string {
-  return NEUTRALISED_FORMULA.test(cell) ? cell.slice(1) : cell
+  return cell
+    .split(PART_START)
+    .map((part) => (NEUTRALISED_FORMULA.test(part) ? part.slice(1) : part))
+    .join('')
 }
 
 function isBlank(cells: readonly string[]): boolean {

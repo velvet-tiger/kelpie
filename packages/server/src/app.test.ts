@@ -1,4 +1,5 @@
 import { MAX_IMPORT_FILE_BYTES } from '@kelpie/schemas'
+import { DrizzleQueryError } from 'drizzle-orm'
 import { describe, expect, it } from 'vitest'
 
 import { acceptedRequestId } from './app.ts'
@@ -208,6 +209,66 @@ describe('errors', () => {
       error: { code: 'internal_error', message: 'Internal server error' },
     })
     expect(logLines.join('\n')).toContain('column')
+  })
+
+  /** A driver error as Drizzle wraps it: the SQL and the parameters in the message, the SQLSTATE on the cause. */
+  function queryError(code: string): DrizzleQueryError {
+    const cause = Object.assign(new Error('refused'), { code, constraint_name: 'some_check' })
+
+    return new DrizzleQueryError('insert into people (name) values ($1)', ['SECRETCELL'], cause)
+  }
+
+  it('logs a query error by what the database said, with no SQL and no parameter', async () => {
+    const { app, logLines } = await buildApp({ reachable: true })
+    app.get('/query', () => {
+      throw queryError('23514')
+    })
+
+    const response = await app.request('/query')
+
+    expect(response.status).toBe(500)
+
+    const logged = logLines.join('\n')
+
+    expect(logged).not.toContain('SECRETCELL')
+    expect(logged).not.toContain('insert into')
+
+    const line = logLines.map((text) => JSON.parse(text) as Record<string, unknown>).find((entry) => entry.message === 'unhandled error')
+
+    expect(line).toMatchObject({
+      requestId: 'req-fixed',
+      error: 'Error code=23514 constraint=some_check',
+      stack: expect.stringMatching(/^at /u),
+    })
+  })
+
+  it('answers 422 when the database refuses a character the request sent', async () => {
+    const { app } = await buildApp({ reachable: true })
+    app.get('/nul', () => {
+      throw queryError('22021')
+    })
+
+    const response = await app.request('/nul')
+
+    expect(response.status).toBe(422)
+    expect(await response.json()).toEqual({
+      error: {
+        code: 'validation_failed',
+        message: 'The request holds a character that cannot be stored, such as a NUL',
+      },
+    })
+  })
+
+  it('answers 404 for a path with a NUL in it, before any route runs', async () => {
+    const { app } = await buildApp({ reachable: true })
+    app.get('/things/:id', () => {
+      throw new Error('the route ran')
+    })
+
+    const response = await app.request('/things/thg_%00')
+
+    expect(response.status).toBe(404)
+    expect(await response.json()).toEqual({ error: { code: 'not_found', message: 'Not found' } })
   })
 })
 

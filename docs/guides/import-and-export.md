@@ -27,6 +27,10 @@ The commit re-checks every row against the workspace as it stands rather than re
 
 A row that fails shows the reason. When the reason is a fault in the server, the row says "This row could not be saved because of a server error" and no more. The server log has the cause, with the job and the row number.
 
+A row can also repeat a value that must be unique, such as a company domain an earlier row of the same file used. The dry run checks each row against the records already there, not against the rows before it, so it does not forecast this. The row then names the field, for example "Another company in this workspace already has this domain, perhaps from an earlier row of this file".
+
+A People import that grants consent needs its consent purpose at the commit. If somebody deletes the purpose after the dry run, the commit is refused with a `409`. Upload the file again with a purpose that exists.
+
 A fault in the server can also stop a dry run or a commit. The request then answers "The import failed because of a server error", and the job ends as failed. A failed job cannot be committed. Upload the file again. The rows that the commit wrote before the fault stay, and the new import finds them, so nothing is duplicated.
 
 ## Rules worth knowing
@@ -64,9 +68,11 @@ A spreadsheet can run a cell as a formula when the cell starts with `=`, `+`, `-
 
 An export writes one apostrophe (`'`) in front of such a cell, so the spreadsheet reads it as text. A record that holds `=SUM(A1)` is `'=SUM(A1)` in the file. A value that already starts with apostrophes and then one of those characters gets one more. A template follows the same rule.
 
-A phone number and a negative number stay as they are. The rule leaves a cell alone when it starts with `+` or `-` and then has only digits, spaces, `.`, `(`, `)` and `-`. A cell with two phone numbers has the `|` separator, so it gets the apostrophe.
+A phone number and a negative number stay as they are. The rule leaves a cell alone when it starts with `+` or `-` and then has only digits, spaces, `.`, `(`, `)` and `-`. A cell with two or more phone numbers joined with `|` stays as it is too.
 
-An import removes that one apostrophe again, so an export reads back as the values the records hold. The same applies to a file of your own: the cell `'=A1` imports as `=A1`. To import a value that starts with `'=`, write `''=`. The apostrophe must be the first character of the cell. A cell such as `'tis` or `O'Brien` does not change, and header cells do not change.
+A spreadsheet that opens the file with `;` or a tab as its delimiter reads each part of a cell between them as a cell of its own. So the rule applies to each part after a `;` or a tab as well: `Acme;=SUM(A1)` is `Acme;'=SUM(A1)` in the file.
+
+An import removes that one apostrophe again, from the cell and from each part after a `;` or a tab, so an export reads back as the values the records hold. The same applies to a file of your own: the cell `'=A1` imports as `=A1`. To import a value that starts with `'=`, write `''=`. The apostrophe must be the first character of the cell. A cell such as `'tis` or `O'Brien` does not change, and header cells do not change.
 
 ## Sample data
 

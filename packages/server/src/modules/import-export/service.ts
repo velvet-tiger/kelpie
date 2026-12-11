@@ -22,11 +22,16 @@ import type {
   MatchKeyOption,
   OnMissingCompany,
 } from '@kelpie/schemas'
-import { DrizzleQueryError } from 'drizzle-orm'
 
-import { describeWriteFailure } from '../../lib/database.ts'
+import {
+  UNIQUE_VIOLATION,
+  faultForLog,
+  postgresErrorCode,
+  unstorableTextRefusal,
+  violatedConstraint,
+} from '../../lib/database.ts'
 import type { Database } from '../../lib/database.ts'
-import { AppError, describeThrown, internalErrorBody } from '../../lib/errors.ts'
+import { AppError } from '../../lib/errors.ts'
 import type { IdFactory } from '../../lib/ids.ts'
 import type { Logger } from '../../lib/logger.ts'
 import { normaliseDomain, normaliseEmail } from '../../lib/normalisation.ts'
@@ -283,26 +288,82 @@ const ROW_SERVER_ERROR = 'This row could not be saved because of a server error'
 /** The same for a whole job. */
 const JOB_SERVER_ERROR = 'The import failed because of a server error'
 
+/** One problem with a row, as the caller reads it. */
+interface RowIssue {
+  readonly field: string
+  readonly message: string
+}
+
+/**
+ * What a row reads when it would duplicate a record, by the unique constraint
+ * that refused it.
+ *
+ * The dry run checks each row against the records already there, not against
+ * the rows before it in the same file, so two rows with one domain both
+ * forecast a create and the second is refused here. That is the caller's to
+ * correct, so it is not a server error.
+ */
+const DUPLICATE_ROW_ERRORS: Readonly<Record<string, RowIssue>> = {
+  companies_workspace_domain_key: {
+    field: 'domain',
+    message: 'Another company in this workspace already has this domain, perhaps from an earlier row of this file',
+  },
+  people_workspace_email_key: {
+    field: 'email',
+    message: 'Another person in this workspace already has this email, perhaps from an earlier row of this file',
+  },
+  positions_person_company_title_key: {
+    field: 'title',
+    message: 'This person already has a position with this title at this company, perhaps from an earlier row of this file',
+  },
+  custom_field_definitions_workspace_object_key_key: {
+    field: 'key',
+    message: 'A custom field with this key already exists for this object, perhaps from an earlier row of this file',
+  },
+}
+
+/** The same for a unique constraint the table above does not name. */
+const DUPLICATE_ROW_ERROR: RowIssue = {
+  field: '',
+  message: 'This row repeats a value that must be unique, perhaps one an earlier row of this file used',
+}
+
+/**
+ * The errors a caller reads on a row that failed.
+ *
+ * An `AppError` is written for a caller, and its `details` name the fields;
+ * the message stands alone only when it has none. A unique violation is a
+ * duplicate the caller can correct. Anything else is a fault on this side, and
+ * the row says only that.
+ */
+function rowErrors(error: unknown): readonly RowIssue[] {
+  if (error instanceof AppError) {
+    return error.details !== undefined && error.details.length > 0
+      ? error.details
+      : [{ field: '', message: error.message }]
+  }
+
+  if (isDuplicate(error)) {
+    return [DUPLICATE_ROW_ERRORS[violatedConstraint(error) ?? ''] ?? DUPLICATE_ROW_ERROR]
+  }
+
+  return [{ field: '', message: ROW_SERVER_ERROR }]
+}
+
+/** True when the database refused a write because it would duplicate a unique value. */
+function isDuplicate(error: unknown): boolean {
+  return postgresErrorCode(error) === UNIQUE_VIOLATION
+}
+
 /**
  * The text of a failure that a caller may read.
  *
  * An `AppError` is written for a caller. Any other error is not: the message
  * of a query error holds the SQL and the cells of the row. So the caller gets
- * `fallback`, and `describeForLog` gives the server log the cause.
+ * `fallback`, and `faultForLog` gives the server log the cause.
  */
 function callerMessage(error: unknown, fallback: string): string {
   return error instanceof AppError ? error.message : fallback
-}
-
-/**
- * A failure as one line for the server log, with no cell in it.
- *
- * A query error is reduced to what the database says about the refusal,
- * because its message holds the SQL and the parameters. Any other error keeps
- * its message, which is the only clue to a defect in the code.
- */
-function describeForLog(error: unknown): string {
-  return error instanceof DrizzleQueryError ? describeWriteFailure(error) : describeThrown(error)
 }
 
 /**
@@ -334,6 +395,34 @@ function toView(job: ImportJobRecord): ImportJobView {
   }
 }
 
+/**
+ * True when a column map reads `consent_status` or `consent_at`.
+ *
+ * An explicit map may leave the consent keys out, which reads as `undefined`,
+ * and that maps no column just as `null` does.
+ */
+function mapsConsentColumn(columnMap: ImportColumnMap): boolean {
+  return (columnMap.consent_status ?? null) !== null || (columnMap.consent_at ?? null) !== null
+}
+
+/**
+ * Refuses to commit a People job whose consent purpose was deleted after the
+ * dry run.
+ *
+ * The job's reference to the purpose is set to null by that delete, and the
+ * plan then grants nothing. Without this check the commit would write every
+ * person and drop every consent cell with no word to the caller.
+ *
+ * @throws AppError 409 so the caller can dry-run again with another purpose.
+ */
+function requireConsentPurposeKept(job: ImportJobRecord): void {
+  if (job.object === 'people' && job.consentPurposeId === null && mapsConsentColumn(job.columnMap)) {
+    throw AppError.conflict('The consent purpose this job grants was deleted after the dry run', [
+      { field: 'consent_purpose_id', message: 'Create a new job with a consent purpose that exists' },
+    ])
+  }
+}
+
 /** The distinct non-null values of one column across a file, for a lookup's `in (…)`. */
 function distinct(values: readonly (string | null)[]): readonly string[] {
   return [...new Set(values.filter((value): value is string => value !== null))]
@@ -343,7 +432,9 @@ export function createImportExportService(
   dependencies: ImportExportDependencies,
 ): ImportExportService {
   async function requireJob(workspaceId: string, id: string): Promise<ImportJobRecord> {
-    const job = await repository.findJob(dependencies.db, workspaceId, id)
+    // An id the database cannot hold names no job, and the query for it would
+    // fail rather than find nothing.
+    const job = isStorableText(id) ? await repository.findJob(dependencies.db, workspaceId, id) : undefined
 
     // A job in another workspace is indistinguishable from one that never
     // existed, per `docs/self-hosting/security.md`.
@@ -425,31 +516,19 @@ export function createImportExportService(
   }
 
   /**
-   * Runs the work of one request, and keeps a fault from leaving with its
-   * message.
+   * Runs the work of one request, and turns a refused character into an answer.
    *
-   * An `AppError` is an answer and passes. Any other error stops here: the
-   * cause goes to the log through `describeForLog`, and the caller gets a
-   * `500` that says nothing. Both callers of this service, the routes and the
-   * MCP tools, log the message of an error they do not know.
-   *
-   * @param request What to name in the log: the operation, and the job when
-   *   the request names one.
+   * A NUL in a value the request sent reaches Postgres as a parameter and is
+   * refused there; that is the caller's to correct, so it leaves as a `422`.
+   * Any other error leaves as it is. Both callers of this service, the routes
+   * and the MCP tools, log it through `faultForLog`, which keeps the SQL out
+   * and the stack in, and the route's log line carries the request id.
    */
-  async function answering<T>(
-    request: { readonly operation: string; readonly jobId?: string },
-    work: () => Promise<T>,
-  ): Promise<T> {
+  async function answering<T>(work: () => Promise<T>): Promise<T> {
     try {
       return await work()
     } catch (error: unknown) {
-      if (error instanceof AppError) {
-        throw error
-      }
-
-      dependencies.log.error('import request failed', { ...request, error: describeForLog(error) })
-
-      throw serverFault(internalErrorBody().error.message)
+      throw unstorableTextRefusal(error) ?? error
     }
   }
 
@@ -935,18 +1014,20 @@ export function createImportExportService(
    * cause goes to the server log.
    */
   async function failJob(workspaceId: string, jobId: string, error: unknown): Promise<void> {
-    dependencies.log.error('import job failed', { jobId, error: describeForLog(error) })
+    dependencies.log.error('import job failed', { jobId, ...faultForLog(error) })
 
+    // A job that completed keeps that status: its records are written, and a
+    // fault after the last row, such as the completion event failing, does not
+    // undo them.
     await repository
-      .updateJob(dependencies.db, workspaceId, jobId, {
-        status: 'failed',
+      .failUnlessCompleted(dependencies.db, workspaceId, jobId, {
         failureReason: callerMessage(error, JOB_SERVER_ERROR),
         updatedAt: dependencies.now(),
       })
       .catch((writeError: unknown) => {
         dependencies.log.error('could not record an import failure', {
           jobId,
-          error: describeForLog(writeError),
+          ...faultForLog(writeError),
         })
       })
   }
@@ -1103,20 +1184,21 @@ export function createImportExportService(
       // nine thousand have nothing to do with it.
       const outcome = await commitRow(workspaceId, actor, job, line).catch(
         async (error: unknown): Promise<repository.RowOutcome> => {
-          // An `AppError` is a refusal the caller reads on the row. Anything
-          // else is a fault on this side, and the log is where its cause goes.
-          if (!(error instanceof AppError)) {
+          // An `AppError` or a duplicate is a refusal the caller reads on the
+          // row. Anything else is a fault on this side, and the log is where
+          // its cause goes.
+          if (!(error instanceof AppError) && !isDuplicate(error)) {
             dependencies.log.error('import row failed', {
               jobId,
               row: row.row,
-              error: describeForLog(error),
+              ...faultForLog(error),
             })
           }
 
           const failure = {
             rowNumber: row.row,
             action: 'error' as const,
-            errors: [{ field: '', message: callerMessage(error, ROW_SERVER_ERROR) }],
+            errors: rowErrors(error),
             warnings: [],
           }
 
@@ -1230,15 +1312,13 @@ export function createImportExportService(
       // Consent is a People-only feature. A purpose on any other object is
       // refused up front; mapping the consent columns without one is refused
       // too — the writer would have no purpose to grant against.
-      const mapsConsentColumn =
-        columnMap.consent_status !== null || columnMap.consent_at !== null
       if (input.consentPurposeId !== null && input.object !== 'people') {
         throw AppError.validationFailed(
           'consent_purpose_id is only accepted on people imports',
           [{ field: 'consent_purpose_id', message: 'People imports only' }],
         )
       }
-      if (input.object === 'people' && mapsConsentColumn && input.consentPurposeId === null) {
+      if (input.object === 'people' && mapsConsentColumn(columnMap) && input.consentPurposeId === null) {
         throw AppError.validationFailed(
           'Mapping consent_status or consent_at needs a consent_purpose_id on the job',
           [{ field: 'consent_purpose_id', message: 'Required when consent columns are mapped' }],
@@ -1319,6 +1399,7 @@ export function createImportExportService(
       }
 
       requireForecastFile(job, csv)
+      requireConsentPurposeKept(job)
 
       // Before the claim below, so a refused job stays `ready` and the same
       // file can be committed once the workspace has room.
@@ -1405,17 +1486,17 @@ export function createImportExportService(
 
   return {
     createJob: (actor, input) =>
-      answering({ operation: 'create' }, () => unguarded.createJob(actor, input)),
+      answering(() => unguarded.createJob(actor, input)),
     getJob: (actor, id) =>
-      answering({ operation: 'get', jobId: id }, () => unguarded.getJob(actor, id)),
+      answering(() => unguarded.getJob(actor, id)),
     commit: (actor, id, csv) =>
-      answering({ operation: 'commit', jobId: id }, () => unguarded.commit(actor, id, csv)),
+      answering(() => unguarded.commit(actor, id, csv)),
     deleteJob: (actor, id) =>
-      answering({ operation: 'delete', jobId: id }, () => unguarded.deleteJob(actor, id)),
+      answering(() => unguarded.deleteJob(actor, id)),
     // Not wrapped: it is a stream, and a fault in it comes after the answer has
     // started. Its queries carry a workspace id and a record id, and no cell.
     exportCsv: (actor, object, only) => unguarded.exportCsv(actor, object, only),
     templateCsv: (actor, object) =>
-      answering({ operation: 'template' }, () => unguarded.templateCsv(actor, object)),
+      answering(() => unguarded.templateCsv(actor, object)),
   }
 }

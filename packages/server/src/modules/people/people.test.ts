@@ -486,6 +486,20 @@ describe.skipIf(connectionString === undefined)('people', () => {
       expect(await matching('katherine')).toEqual(['Kit'])
     })
 
+    /** Postgres refuses a NUL in a query parameter. That is the caller's to correct, not a 500. */
+    it('answers 422 for a search term with a NUL in it', async () => {
+      const response = await client.send('GET', '/v1/people?q=%00', { cookie: acme.cookie })
+
+      expect(response.status).toBe(422)
+    })
+
+    /** No person has a NUL in their id, so the path names nothing. */
+    it('answers 404 for a person id with a NUL in it', async () => {
+      const response = await client.send('GET', '/v1/people/per_%00', { cookie: acme.cookie })
+
+      expect(response.status).toBe(404)
+    })
+
     it('matches a position title and the company name behind it', async () => {
       const person = await createPerson({ name: 'Ada Lovelace' })
       const companyId = await createCompany('Analytical Engines')
