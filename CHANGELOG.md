@@ -8,6 +8,15 @@ The packages share one version and release together. An assembly pins core, and 
 
 While the major version is `0`, a minor bump may break the API.
 
+## [Unreleased]
+
+### Security
+
+- **`undici` is now `^8.14.1`.** CVE-2026-133890, CVE-2026-138000,
+  CVE-2026-139829, CVE-2026-139849 and CVE-2026-141996 are fixed in 8.14.1
+  (and 7.30.4 on 7.x). `@kelpie/server` depended on `^8.12.2` and the
+  lockfile resolved 8.14.0. No migration.
+
 ## [0.29.0] - 2026-12-05
 
 ### Added
