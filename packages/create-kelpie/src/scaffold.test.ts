@@ -128,6 +128,24 @@ describe('scaffold', () => {
     expect(manifest.dependencies).not.toHaveProperty('@kelpie/module-smtp-email')
   })
 
+  it('pins hono to the range @kelpie/server uses', () => {
+    const directory = scratch()
+
+    scaffold(optionsFor(directory))
+
+    const manifest: { dependencies: Record<string, string> } = JSON.parse(
+      readFileSync(join(directory, 'package.json'), 'utf8'),
+    )
+    const server: { dependencies: Record<string, string> } = JSON.parse(
+      readFileSync(new URL('../../server/package.json', import.meta.url), 'utf8'),
+    )
+
+    // `@hono/node-server` accepts hono 4 or 5 as a peer. Without this pin npm
+    // hoists the newest hono for it while `@kelpie/server` nests its own, and
+    // the two `Context` types fail to typecheck in the generated `src/server.ts`.
+    expect(manifest.dependencies.hono).toBe(server.dependencies.hono)
+  })
+
   it('writes the generated key and the database url into .env', () => {
     const directory = scratch()
     const options = optionsFor(directory, { databaseUrl: 'postgres://someone@db.example:6000/crm', docker: false })

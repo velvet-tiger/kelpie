@@ -52,6 +52,12 @@ While the major version is `0`, a minor bump may break the API.
   events on the dashboard, and the consents in a People export.
 - `create-kelpie` writes each file with the `wx` flag, so `.env` is always a
   new file with mode `0600`.
+- **`create-kelpie` projects typecheck again with hono 5 on npm.** The
+  template now lists `hono` at `^4.13.16`, the range `@kelpie/server` uses.
+  `@hono/node-server` accepts hono 4 or 5 as a peer, so since hono 5.0.0 npm
+  hoisted hono 5 beside `@kelpie/server`'s own hono 4, and `src/server.ts`
+  failed `npm run typecheck` on two clashing `Context` types. An existing
+  project can add `"hono": "^4.13.16"` to its `dependencies` and reinstall.
 
 ## [0.29.0] - 2026-12-05
 
