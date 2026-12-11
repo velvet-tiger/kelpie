@@ -14,7 +14,7 @@ import type { McpToolRegistry } from '../../runtime/module.ts'
 import { idArg } from '../crudTools.ts'
 import { importJobResponse } from './routes.ts'
 import type { ImportExportService } from './service.ts'
-import { MAX_SHORT_TEXT_LENGTH } from '../../lib/fieldLimits.ts'
+import { MAX_ID_LENGTH, MAX_SHORT_TEXT_LENGTH } from '../../lib/fieldLimits.ts'
 
 /**
  * The four import and export tools: `export_csv`, `import_preview`,
@@ -81,6 +81,7 @@ const previewArgs = z.strictObject({
   consent_purpose_id: z
     .string()
     .min(1)
+    .max(MAX_ID_LENGTH)
     .nullable()
     .default(null)
     .describe(

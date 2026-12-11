@@ -369,7 +369,10 @@ function gateSubRouterRoutes(router: Hono, mountPath: string, subApp: Hono, gate
   const gated = new Set<string>()
 
   for (const route of subApp.routes) {
-    const key = `${route.method} ${route.path}`
+    // JSON rather than a joined string: a method name may hold a space and a
+    // slash, so `GET /A` + `/b` and `GET` + `/A /b` would share a joined key and
+    // the second route would get no gate.
+    const key = JSON.stringify([route.method, route.path])
 
     // A route with two handlers is in the list twice. One gate is enough.
     if (!gated.has(key)) {
@@ -444,10 +447,13 @@ function routerOnPaths(moduleId: string, path: unknown): readonly string[] {
  * - `route('/')`, `route('')` and a `route` path that does not start with a
  *   literal segment (`/:name`): a route of the sub-router, and its gate,
  *   could then match the routes of other modules.
- * - `notFound` / `onError`: fire for every unmatched or failing `/v1`
- *   request once the router is flattened, so a module's handler would run
- *   for other modules' traffic. Handle failures inside the module's own
- *   route handlers instead.
+ * - `notFound` / `onError`: checked against Hono 4.13, neither reaches other
+ *   modules' traffic, but neither does what its author expects. `notFound` on
+ *   a router mounted with `app.route` never runs; the app's handler answers.
+ *   `onError` answers for this module's routes in place of the app's handler,
+ *   which is the one that keeps the SQL of a query error out of the log and
+ *   answers a refused NUL with a `422`. Handle failures inside the module's
+ *   own route handlers instead.
  * - Every other member whose value is a function or an object: `mount`,
  *   `basePath`, `fetch`, `request`, `fire`, `routes`, `router`, and a verb
  *   that a later Hono version adds. Each is a way to register that the gate
@@ -516,7 +522,7 @@ function gateRouter(router: Hono, moduleId: string, gate: MiddlewareHandler): Ho
 
       if (property === 'notFound' || property === 'onError') {
         throw new ModuleBootError([
-          `module "${moduleId}" called router.${property}(). A module router's ${property} fires for every unmatched or failing "/v1" request once the router is mounted; handle failures inside the module's own route handlers instead.`,
+          `module "${moduleId}" called router.${property}(). Once the router is mounted, notFound never runs and onError replaces the app's error handler for the module's routes; handle failures inside the module's own route handlers instead.`,
         ])
       }
 

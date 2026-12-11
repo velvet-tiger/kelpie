@@ -297,7 +297,9 @@ export async function listUpcomingEvents(
       attendeeCount: sql<number>`coalesce(count(${attendances.id}) filter (where ${attendances.status} <> 'cancelled'), 0)::int`,
     })
     .from(events)
-    .leftJoin(attendances, eq(attendances.eventId, events.id))
+    // The workspace on the joined table as well, so the join cannot count an
+    // attendance of another workspace even if a reference ever crossed one.
+    .leftJoin(attendances, and(eq(attendances.eventId, events.id), eq(attendances.workspaceId, workspaceId)))
     .where(and(...upcomingEventConditions(workspaceId, from, to)))
     .groupBy(events.id)
     .orderBy(asc(events.startsAt), asc(events.id))

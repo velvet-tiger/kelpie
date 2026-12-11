@@ -1792,6 +1792,34 @@ describe('module gate isolation', () => {
     expect((await app.request('/v1/nested/deep')).status).toBe(403)
   })
 
+  /**
+   * The gate of each sub-router route was keyed on `${method} ${path}`. A method
+   * name with a space and a slash then shared a key with a real route, and the
+   * real route got no gate.
+   */
+  it('gates a sub-router route whose method and path join to the key of another', async () => {
+    const collidingModule: KelpieModule = {
+      id: 'colliding',
+      register(context) {
+        context.routes((router) => {
+          const inner = new Hono()
+          inner.on('GET /A', '/b', (requestContext) => requestContext.json({ odd: true }))
+          inner.get('/A /b', (requestContext) => requestContext.json({ real: true }))
+          router.route('/colliding', inner)
+        })
+        return Promise.resolve()
+      },
+    }
+
+    const { app } = await createTestApp({
+      modules: [collidingModule],
+      moduleConfig: { colliding: false },
+      resolveActor: () => Promise.resolve(workspaceKeyActor('ws_1')),
+    })
+
+    expect((await app.request('/v1/colliding/A%20/b')).status).toBe(403)
+  })
+
   /** Boots one gated module whose only contribution is what `mount` puts on its router. */
   const bootMounting = (id: string, mount: (router: Hono) => void): ReturnType<typeof registerModules> => {
     const mounting: KelpieModule = {

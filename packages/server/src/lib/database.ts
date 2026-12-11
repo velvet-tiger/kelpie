@@ -1,9 +1,10 @@
+import { DrizzleQueryError } from 'drizzle-orm'
 import { drizzle } from 'drizzle-orm/postgres-js'
 import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 
 import * as schema from '../schema/index.ts'
-import { describeThrown } from './errors.ts'
+import { AppError, describeThrown } from './errors.ts'
 import type { Logger } from './logger.ts'
 
 export type Database = PostgresJsDatabase<typeof schema>
@@ -19,6 +20,12 @@ export const FOREIGN_KEY_VIOLATION = '23503'
 
 /** SQLSTATE for a unique violation, e.g. two people with one email in a workspace. */
 export const UNIQUE_VIOLATION = '23505'
+
+/**
+ * SQLSTATE raised for text the database encoding cannot hold. With UTF-8 that
+ * is a NUL, which JavaScript strings may carry and Postgres text may not.
+ */
+export const CHARACTER_NOT_IN_REPERTOIRE = '22021'
 
 /** SQLSTATE raised when Postgres aborts one transaction to break a lock cycle. */
 export const DEADLOCK_DETECTED = '40P01'
@@ -57,6 +64,15 @@ export function postgresErrorCode(error: unknown): string | undefined {
 }
 
 /**
+ * The constraint a refused write broke, when the database names one.
+ *
+ * Safe to show a caller: it is a name from the schema, not a value.
+ */
+export function violatedConstraint(error: unknown): string | undefined {
+  return driverErrorField(error, 'constraint_name')
+}
+
+/**
  * A failed write as one line that is safe to put in the server log.
  *
  * The message of a query error holds the SQL and its parameters, and the
@@ -74,6 +90,59 @@ export function describeWriteFailure(error: unknown): string {
   ].flatMap(([label, value]) => (value === undefined ? [] : [`${String(label)}=${value}`]))
 
   return [name, ...facts].join(' ')
+}
+
+/**
+ * The frames of a stack, without the message it starts with.
+ *
+ * Cut at the end of the message rather than kept by the shape of a line: the
+ * message runs over several lines, and a cell in it could look like a frame.
+ * A stack that does not hold the message gives nothing.
+ */
+function stackFrames(error: Error): string | undefined {
+  const stack = error.stack ?? ''
+  const at = stack.indexOf(error.message)
+  const frames = at === -1 ? '' : stack.slice(at + error.message.length).trim()
+
+  return frames.length > 0 ? frames : undefined
+}
+
+/**
+ * A thrown value as log fields that are safe to keep.
+ *
+ * The message of a query error holds the SQL and its parameters, which are
+ * what a person typed, and the first line of its stack repeats that message.
+ * So a query error gives what the database says about the refusal and the
+ * frames of its stack. Any other error is a defect in the code, and keeps its
+ * message and its whole stack, which are the clues to it.
+ */
+export function faultForLog(error: unknown): { readonly error: string; readonly stack?: string } {
+  if (error instanceof DrizzleQueryError || postgresErrorCode(error) !== undefined) {
+    const stack = error instanceof Error ? stackFrames(error) : undefined
+
+    return stack === undefined ? { error: describeWriteFailure(error) } : { error: describeWriteFailure(error), stack }
+  }
+
+  const stack = error instanceof Error ? error.stack : undefined
+
+  return stack === undefined ? { error: describeThrown(error) } : { error: describeThrown(error), stack }
+}
+
+/** What a caller reads when the database refused a character in their request. */
+const UNSTORABLE_TEXT_MESSAGE = 'The request holds a character that cannot be stored, such as a NUL'
+
+/**
+ * The `422` for a request whose text the database refused, or undefined when
+ * the error is anything else.
+ *
+ * A NUL in a search term or in a text field reaches Postgres as a parameter
+ * and is refused there. That is the caller's to correct, so it is not a `500`.
+ * The database does not say which parameter held it, so there is no `details`.
+ */
+export function unstorableTextRefusal(error: unknown): AppError | undefined {
+  return postgresErrorCode(error) === CHARACTER_NOT_IN_REPERTOIRE
+    ? new AppError('validation_failed', UNSTORABLE_TEXT_MESSAGE)
+    : undefined
 }
 
 /**

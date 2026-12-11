@@ -1,7 +1,8 @@
 import { z } from 'zod'
 
 import type { Actor } from '../../lib/actor.ts'
-import { AppError, describeThrown, internalErrorBody, toErrorBody } from '../../lib/errors.ts'
+import { faultForLog, unstorableTextRefusal } from '../../lib/database.ts'
+import { AppError, internalErrorBody, toErrorBody } from '../../lib/errors.ts'
 import type { Logger } from '../../lib/logger.ts'
 import type { McpTool } from '../../runtime/module.ts'
 import {
@@ -312,14 +313,18 @@ function completeResult(
  * have returned, so a 404 reads identically on both surfaces.
  */
 function toolFailure(logger: Logger, toolName: string, error: unknown): Record<string, unknown> {
-  if (error instanceof AppError) {
+  const answer = error instanceof AppError ? error : unstorableTextRefusal(error)
+
+  if (answer !== undefined) {
     return {
-      content: [{ type: 'text', text: JSON.stringify(toErrorBody(error)) }],
+      content: [{ type: 'text', text: JSON.stringify(toErrorBody(answer)) }],
       isError: true,
     }
   }
 
-  logger.error('mcp tool failed', { tool: toolName, error: describeThrown(error) })
+  // Not the message as it is: for a query error it holds the SQL and the
+  // arguments the model sent.
+  logger.error('mcp tool failed', { tool: toolName, ...faultForLog(error) })
 
   return {
     content: [{ type: 'text', text: JSON.stringify(internalErrorBody()) }],

@@ -390,7 +390,14 @@ async function applyImportConsent(
     dependencies.workspaceId,
     [consent.purposeId],
   )
-  if (purpose === undefined) return
+  // Deleted after the commit started; the check before the claim saw it. The
+  // row fails with a reason rather than writing the person without the
+  // consent the file asked for.
+  if (purpose === undefined) {
+    throw AppError.conflict('The consent purpose of this import was deleted during the commit', [
+      { field: 'consent_status', message: 'The consent purpose no longer exists' },
+    ])
+  }
   const notedAt = consent.notedAt === null ? dependencies.now : new Date(`${consent.notedAt}T00:00:00Z`)
   await upsertPersonConsent(
     dependencies.tx,
