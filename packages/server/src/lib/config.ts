@@ -1,6 +1,8 @@
 import type { PublicRegion } from '@kelpie/schemas'
 import { z } from 'zod'
 
+import { DEFAULT_DATABASE_POOL } from './databasePool.ts'
+import type { DatabasePoolConfig } from './databasePool.ts'
 import { emailConfigSchema } from './email.ts'
 import type { EmailConfig } from './email.ts'
 import { describeValidationIssue } from './errors.ts'
@@ -43,6 +45,12 @@ export interface KelpieConfig {
   readonly runtimeMode: RuntimeMode
   readonly port: number
   readonly databaseUrl: string
+  /**
+   * How many connections each pool in a process may hold, and how long an idle
+   * one stays open. A small managed database needs these lowered so every
+   * process of a deploy fits at once. See `DatabasePoolConfig`.
+   */
+  readonly databasePool: DatabasePoolConfig
   /**
    * Human-readable name of this deployment ("dev", "demo", "cloud", or
    * whatever the self-hoster picks). Undefined is normal. Exposed to the
@@ -147,6 +155,9 @@ const environmentSchema = z.object({
   KELPIE_SITE_NAME: z.string().min(1).optional(),
   WEB_BUNDLE_DIR: z.string().min(1).optional(),
   TRUSTED_PROXY_HOP_COUNT: z.coerce.number().int().nonnegative().default(0),
+  DATABASE_POOL_MAX: z.coerce.number().int().positive().default(DEFAULT_DATABASE_POOL.max),
+  DATABASE_IDLE_TIMEOUT_SECONDS: z.coerce.number().int().positive().default(DEFAULT_DATABASE_POOL.idleTimeoutSeconds),
+  JOBS_POOL_MAX: z.coerce.number().int().positive().default(DEFAULT_DATABASE_POOL.jobsMax),
   SIGNUPS: z.enum(['open', 'closed']).default('open'),
   ...rateLimitConfigSchema.shape,
 })
@@ -177,6 +188,11 @@ export function loadConfig(environment: Environment): KelpieConfig {
     runtimeMode: environmentResult.data.NODE_ENV,
     port: environmentResult.data.PORT,
     databaseUrl: environmentResult.data.DATABASE_URL,
+    databasePool: {
+      max: environmentResult.data.DATABASE_POOL_MAX,
+      idleTimeoutSeconds: environmentResult.data.DATABASE_IDLE_TIMEOUT_SECONDS,
+      jobsMax: environmentResult.data.JOBS_POOL_MAX,
+    },
     logging: {
       level: environmentResult.data.LOG_LEVEL,
       destinations: [{ kind: 'stdout' }],

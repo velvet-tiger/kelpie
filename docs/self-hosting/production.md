@@ -173,7 +173,19 @@ The deletion removes the login counter for the address (`login-account`). The tw
 
 It removes the idempotency keys of the person's own requests: those sent with their session, with each of their personal API keys, and through each of their OAuth connections.
 
-## Background work
+## Database connections
+
+Each Kelpie process holds two connection pools. One runs queries: up to `DATABASE_POOL_MAX`, default 10. The other runs the job queue: up to `JOBS_POOL_MAX`, default 10, and one more `LISTEN` connection in a process that works jobs. Idle query connections close after `DATABASE_IDLE_TIMEOUT_SECONDS`, default 30.
+
+Count the processes that run at the same time, and keep their pools under the database's connection limit. A rolling deploy runs the old processes and the new ones together, and the migration step opens its own connections beside them. A managed database with 1 GiB of memory often allows about 22 connections for applications. For an API and a separate worker on it, start with:
+
+```bash
+DATABASE_POOL_MAX=3
+JOBS_POOL_MAX=2
+```
+
+That is at most 5 connections for the API and 6 for the worker. Pools open connections only when they need them and close idle ones, so real use is lower: on a 22-connection database, this pair held 6 connections at rest and 10 under 40 concurrent requests. When the database runs out, requests fail with `remaining connection slots are reserved`, and so does the next migration. A deploy then cannot start its new processes until the old ones stop.
+
 
 Kelpie runs background jobs over Postgres, using [pg-boss](https://pgboss.io). It is not optional: every assembly boots a job runtime against the same `DATABASE_URL`, and pg-boss keeps its schema under `pgboss`.
 

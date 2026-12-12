@@ -77,6 +77,9 @@ egress, module-locking, and per-account login-limit settings — is
 | `API_PORT` | The same number again, for the dev server's proxy |
 | `WEB_PORT` | The Vite dev server's port. Development only |
 | `DATABASE_URL` | A `postgres://` or `postgresql://` connection string |
+| `DATABASE_POOL_MAX` | Optional, default 10. The most connections one process opens for its queries |
+| `DATABASE_IDLE_TIMEOUT_SECONDS` | Optional, default 30. Seconds an idle query connection stays open |
+| `JOBS_POOL_MAX` | Optional, default 10. The most connections one process opens for the job queue. Lower both pool sizes on a small managed database, so every process of a deploy fits under its connection limit |
 | `POSTGRES_PASSWORD` | Only with `docker-compose.yml`. Docker Compose reads it for the bundled Postgres, and it must match the password in `DATABASE_URL`. Postgres reads it only when it first creates its data volume, so a later change has no effect until you run `docker compose down --volumes`, which deletes the data. A `POSTGRES_PASSWORD` exported in your shell overrides this file |
 | `APP_BASE_URL` | The address people reach this Kelpie on. Emailed links (verification, password reset, invitations) are built from it. In development that is the Vite dev server; a deployment sets its real origin |
 | `LOG_LEVEL` | `debug`, `info`, `warn`, or `error` |

@@ -470,7 +470,7 @@ async function resealUntilSettled(
 export async function runReseal(options: RunResealOptions): Promise<number> {
   const report = options.report ?? defaultReport
   const reportFatal = options.reportFatal ?? defaultReportFatal
-  const database = connectDatabase(options.config.databaseUrl, options.logger)
+  const database = connectDatabase(options.config.databaseUrl, options.logger, options.config.databasePool)
 
   let secretConfig = options.config.secretEncryption
 

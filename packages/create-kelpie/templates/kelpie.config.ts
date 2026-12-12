@@ -48,6 +48,17 @@ export default defineKelpieConfig({
   port: fromEnv('PORT', port),
   databaseUrl: fromEnv('DATABASE_URL', postgresUrl),
 
+  // Connection pools. Each process holds two: core's queries (`max`) and the
+  // job queue (`jobsMax`, plus one LISTEN connection in a worker). Lower them
+  // on a small managed database, so the old and new processes of a deploy fit
+  // under its connection limit together. Idle connections close after
+  // `idleTimeoutSeconds`.
+  databasePool: {
+    max: fromEnv('DATABASE_POOL_MAX', positiveInt, 10),
+    idleTimeoutSeconds: fromEnv('DATABASE_IDLE_TIMEOUT_SECONDS', positiveInt, 30),
+    jobsMax: fromEnv('JOBS_POOL_MAX', positiveInt, 10),
+  },
+
   // Every log line writes to each entry in `destinations`. Stdout is the
   // default. Add a destination by extending the `LoggingDestination` union in
   // `@kelpie/server` and placing an entry here.

@@ -39,6 +39,7 @@ export type { ConfigValue, FromEnvMarker, FromEnvProblem, ResolveResult } from '
 
 export { defineKelpieConfig, resolveKelpieConfig } from './lib/kelpieConfigFile.ts'
 export type {
+  DatabasePoolInput,
   EmailInput,
   KelpieConfigInput,
   RateLimitBudgetInput,
@@ -62,6 +63,8 @@ export {
   postgresErrorCode,
 } from './lib/database.ts'
 export type { Database, DatabaseConnection, DatabaseProbe } from './lib/database.ts'
+export { DEFAULT_DATABASE_POOL } from './lib/databasePool.ts'
+export type { DatabasePoolConfig } from './lib/databasePool.ts'
 
 export * as schema from './schema/index.ts'
 

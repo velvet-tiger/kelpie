@@ -2,6 +2,7 @@ import { sql } from 'drizzle-orm'
 import { PgBoss, fromDrizzle } from 'pg-boss'
 import type { GroupOptions, JobWithMetadata } from 'pg-boss'
 
+import { DEFAULT_DATABASE_POOL } from '../lib/databasePool.ts'
 import { describeThrown } from '../lib/errors.ts'
 import type { Logger } from '../lib/logger.ts'
 import type {
@@ -89,6 +90,12 @@ interface RegisteredJob<Data> {
 export interface JobsRuntimeOptions {
   readonly connectionString: string
   readonly logger: Logger
+  /**
+   * The most connections pg-boss's own pool opens, in this process. The
+   * LISTEN connection of a working process is one more. Default 10, pg-boss's
+   * own. A small managed database needs it lower (`DatabasePoolConfig`).
+   */
+  readonly poolMax?: number
   /**
    * Polling floor. LISTEN/NOTIFY wakes a worker immediately when a job is
    * inserted via `send()`, but pg-boss's own retry re-insert (inside
@@ -207,6 +214,7 @@ export function createJobsRuntime(options: JobsRuntimeOptions): JobsRuntime {
   const queuesCreated = new Set<string>()
   const workersStarted = new Set<string>()
   let boss: PgBoss | undefined
+  const poolMax = options.poolMax ?? DEFAULT_DATABASE_POOL.jobsMax
   const superviseIntervalSeconds =
     options.superviseIntervalSeconds ?? DEFAULT_SUPERVISE_INTERVAL_SECONDS
   let superviseTimer: ReturnType<typeof setInterval> | undefined
@@ -248,6 +256,7 @@ export function createJobsRuntime(options: JobsRuntimeOptions): JobsRuntime {
     // keeps the instance from spawning any background work while it lives.
     const migrator = new PgBoss({
       connectionString: options.connectionString,
+      max: poolMax,
       schema: PGBOSS_SCHEMA,
       migrate: true,
       createSchema: true,
@@ -299,6 +308,7 @@ export function createJobsRuntime(options: JobsRuntimeOptions): JobsRuntime {
     if (boss === undefined) {
       const instance = new PgBoss({
         connectionString: options.connectionString,
+        max: poolMax,
         schema: PGBOSS_SCHEMA,
         migrate: false,
         createSchema: false,

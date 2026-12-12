@@ -4,6 +4,8 @@ import type { PostgresJsDatabase } from 'drizzle-orm/postgres-js'
 import postgres from 'postgres'
 
 import * as schema from '../schema/index.ts'
+import { DEFAULT_DATABASE_POOL } from './databasePool.ts'
+import type { DatabasePoolConfig } from './databasePool.ts'
 import { AppError, describeThrown } from './errors.ts'
 import type { Logger } from './logger.ts'
 
@@ -196,9 +198,17 @@ export interface DatabaseConnection {
  * @param connectionString Validated by the config layer, never read from env here.
  * @param logger Receives server notices. Without this the driver prints them to
  *   stdout as loose objects, which breaks the JSON-lines log contract.
+ * @param pool The pool bounds. Only `max` and `idleTimeoutSeconds` apply here;
+ *   `jobsMax` belongs to the jobs runtime.
  */
-export function connectDatabase(connectionString: string, logger: Logger): DatabaseConnection {
+export function connectDatabase(
+  connectionString: string,
+  logger: Logger,
+  pool: DatabasePoolConfig = DEFAULT_DATABASE_POOL,
+): DatabaseConnection {
   const client = postgres(connectionString, {
+    max: pool.max,
+    idle_timeout: pool.idleTimeoutSeconds,
     onnotice: (notice) => {
       logger.debug('postgres notice', { code: notice.code, notice: notice.message })
     },

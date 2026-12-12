@@ -44,6 +44,7 @@ describe('resolveKelpieConfig', () => {
       runtimeMode: 'development',
       port: 3000,
       databaseUrl: 'postgres://kelpie:kelpie@localhost:5432/kelpie_dev',
+      databasePool: { max: 10, idleTimeoutSeconds: 30, jobsMax: 10 },
       logging: {
         level: 'debug',
         destinations: [{ kind: 'stdout' }],
@@ -239,6 +240,40 @@ describe('resolveKelpieConfig', () => {
 
   it('uses the trustedProxyHopCount default of 0 when unset', () => {
     expect(resolveKelpieConfig(baseInput(), {}).trustedProxyHopCount).toBe(0)
+  })
+
+  describe('databasePool', () => {
+    it('fills each unset field from the defaults', () => {
+      const input = baseInput({ databasePool: { jobsMax: 2 } })
+
+      expect(resolveKelpieConfig(input, {}).databasePool).toEqual({ max: 10, idleTimeoutSeconds: 30, jobsMax: 2 })
+    })
+
+    it('resolves fromEnv markers', () => {
+      const positiveInt = z.coerce.number().int().positive()
+      const input = baseInput({
+        databasePool: {
+          max: fromEnv('DATABASE_POOL_MAX', positiveInt, 10),
+          idleTimeoutSeconds: fromEnv('DATABASE_IDLE_TIMEOUT_SECONDS', positiveInt, 30),
+          jobsMax: fromEnv('JOBS_POOL_MAX', positiveInt, 10),
+        },
+      })
+      const environment = { DATABASE_POOL_MAX: '3', DATABASE_IDLE_TIMEOUT_SECONDS: '20', JOBS_POOL_MAX: '2' }
+
+      expect(resolveKelpieConfig(input, environment).databasePool).toEqual({
+        max: 3,
+        idleTimeoutSeconds: 20,
+        jobsMax: 2,
+      })
+    })
+
+    it('refuses a literal that is not a whole number above 0', () => {
+      const input = baseInput({ databasePool: { max: 0, jobsMax: 1.5 } })
+
+      expect(() => resolveKelpieConfig(input, {})).toThrow(ConfigurationError)
+      expect(() => resolveKelpieConfig(input, {})).toThrow(/databasePool\.max: must be a whole number greater than 0/)
+      expect(() => resolveKelpieConfig(input, {})).toThrow(/databasePool\.jobsMax: must be a whole number greater than 0/)
+    })
   })
 
   describe('signups', () => {

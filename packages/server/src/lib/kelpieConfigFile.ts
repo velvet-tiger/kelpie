@@ -10,6 +10,8 @@ import {
   type RuntimeMode,
   type SignupsMode,
 } from './config.ts'
+import { DEFAULT_DATABASE_POOL } from './databasePool.ts'
+import type { DatabasePoolConfig } from './databasePool.ts'
 import { EMAIL_FROM_PROBLEM } from './email.ts'
 import type { EmailConfig } from './email.ts'
 import { parseSenderAddress } from './emailAddress.ts'
@@ -35,6 +37,11 @@ export interface KelpieConfigInput {
   readonly runtimeMode: ConfigValue<RuntimeMode>
   readonly port: ConfigValue<number>
   readonly databaseUrl: ConfigValue<string>
+  /**
+   * Optional; each unset field takes `DEFAULT_DATABASE_POOL`. Lower these on a
+   * small managed database so every process of a deploy fits at once.
+   */
+  readonly databasePool?: DatabasePoolInput
   readonly logging: LoggingInput
   /** Optional; unset in development, set to the built web bundle in a deployment. */
   readonly webBundleDirectory?: ConfigValue<string | undefined>
@@ -107,6 +114,13 @@ export interface KelpieConfigInput {
 export interface LoggingInput {
   readonly level: ConfigValue<LogLevel>
   readonly destinations: readonly LoggingDestination[]
+}
+
+/** The `databasePool` sub-tree of the assembly config. See `DatabasePoolConfig`. */
+export interface DatabasePoolInput {
+  readonly max?: ConfigValue<number>
+  readonly idleTimeoutSeconds?: ConfigValue<number>
+  readonly jobsMax?: ConfigValue<number>
 }
 
 /**
@@ -202,6 +216,7 @@ export function resolveKelpieConfig(input: KelpieConfigInput, environment: Envir
   }
 
   problems.push(...describeRegionProblems(regions))
+  problems.push(...describeDatabasePoolProblems(resolved.databasePool))
 
   if (problems.length > 0) {
     throw new ConfigurationError(problems)
@@ -211,6 +226,7 @@ export function resolveKelpieConfig(input: KelpieConfigInput, environment: Envir
     runtimeMode: resolved.runtimeMode,
     port: resolved.port,
     databaseUrl: resolved.databaseUrl,
+    databasePool: buildDatabasePoolConfig(resolved.databasePool),
     logging: {
       level: resolved.logging.level,
       destinations: resolved.logging.destinations,
@@ -226,6 +242,34 @@ export function resolveKelpieConfig(input: KelpieConfigInput, environment: Envir
     secretEncryption,
     signups: resolved.signups ?? 'open',
     regions,
+  }
+}
+
+/**
+ * A literal in `kelpie.config.ts` skips the `fromEnv` schema, so each pool
+ * field is checked here for every assembly. A pool of zero connections, or a
+ * fraction, would fail at the first query instead of at boot.
+ */
+function describeDatabasePoolProblems(input: ResolvedInput['databasePool']): string[] {
+  const fields = [
+    ['max', input?.max],
+    ['idleTimeoutSeconds', input?.idleTimeoutSeconds],
+    ['jobsMax', input?.jobsMax],
+  ] as const
+
+  return fields.flatMap(([field, value]) =>
+    value === undefined || (Number.isInteger(value) && value > 0)
+      ? []
+      : [`databasePool.${field}: must be a whole number greater than 0`],
+  )
+}
+
+/** Fills each pool field the assembly left unset from `DEFAULT_DATABASE_POOL`. */
+function buildDatabasePoolConfig(input: ResolvedInput['databasePool']): DatabasePoolConfig {
+  return {
+    max: input?.max ?? DEFAULT_DATABASE_POOL.max,
+    idleTimeoutSeconds: input?.idleTimeoutSeconds ?? DEFAULT_DATABASE_POOL.idleTimeoutSeconds,
+    jobsMax: input?.jobsMax ?? DEFAULT_DATABASE_POOL.jobsMax,
   }
 }
 
@@ -249,6 +293,11 @@ interface ResolvedInput {
   readonly runtimeMode: RuntimeMode
   readonly port: number
   readonly databaseUrl: string
+  readonly databasePool?: {
+    readonly max?: number
+    readonly idleTimeoutSeconds?: number
+    readonly jobsMax?: number
+  }
   readonly logging: {
     readonly level: LogLevel
     readonly destinations: readonly LoggingDestination[]

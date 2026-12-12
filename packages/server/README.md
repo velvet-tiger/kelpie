@@ -27,7 +27,8 @@ const logger = createLogger({
   level: config.logging.level,
   transports: config.logging.destinations.map(createTransportForDestination),
 })
-const database = connectDatabase(config.databaseUrl, logger)
+// Pass the pool bounds, or the pools use their defaults whatever the config says.
+const database = connectDatabase(config.databaseUrl, logger, config.databasePool)
 const events = createEventBus(logger)
 
 const contributions = await registerModules({ modules, environment: process.env, logger, events, /* … */ })

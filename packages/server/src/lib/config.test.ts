@@ -17,6 +17,7 @@ describe('loadConfig', () => {
       runtimeMode: 'development',
       port: 3000,
       databaseUrl: 'postgres://kelpie:kelpie@localhost:5432/kelpie_dev',
+      databasePool: { max: 10, idleTimeoutSeconds: 30, jobsMax: 10 },
       logging: {
         level: 'debug',
         destinations: [{ kind: 'stdout' }],
@@ -39,6 +40,26 @@ describe('loadConfig', () => {
       webBundleDirectory: undefined,
       regions: [],
     })
+  })
+
+  it('reads the pool settings', () => {
+    const config = loadConfig({
+      ...validEnvironment,
+      DATABASE_POOL_MAX: '3',
+      DATABASE_IDLE_TIMEOUT_SECONDS: '15',
+      JOBS_POOL_MAX: '2',
+    })
+
+    expect(config.databasePool).toEqual({ max: 3, idleTimeoutSeconds: 15, jobsMax: 2 })
+  })
+
+  it.each([
+    ['DATABASE_POOL_MAX', '0'],
+    ['DATABASE_IDLE_TIMEOUT_SECONDS', '-5'],
+    ['JOBS_POOL_MAX', '1.5'],
+    ['JOBS_POOL_MAX', 'many'],
+  ])('refuses %s=%s rather than falling back', (key, value) => {
+    expect(() => loadConfig({ ...validEnvironment, [key]: value })).toThrow(new RegExp(key))
   })
 
   it('defaults signups to open when SIGNUPS is unset', () => {

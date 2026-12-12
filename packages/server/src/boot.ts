@@ -86,9 +86,13 @@ export async function bootAssembly(
     logger.warn(modeWarning)
   }
 
-  const database = connectDatabase(config.databaseUrl, logger)
+  const database = connectDatabase(config.databaseUrl, logger, config.databasePool)
   const events = createEventBus(logger)
-  const jobs = createJobsRuntime({ connectionString: config.databaseUrl, logger })
+  const jobs = createJobsRuntime({
+    connectionString: config.databaseUrl,
+    logger,
+    poolMax: config.databasePool.jobsMax,
+  })
   const createId = createIdFactory()
   const credentials: CredentialDependencies = { db: database.db, now: () => new Date() }
   const moduleConfig = readModuleConfigFile(config.moduleConfigPath)

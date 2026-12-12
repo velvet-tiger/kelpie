@@ -59,6 +59,28 @@ While the major version is `0`, a minor bump may break the API.
   failed `npm run typecheck` on two clashing `Context` types. An existing
   project can add `"hono": "^4.13.16"` to its `dependencies` and reinstall.
 
+### Added
+
+- **Connection pool settings.** `DATABASE_POOL_MAX` bounds the query pool of
+  each process, and `JOBS_POOL_MAX` bounds pg-boss's pool. Both default to 10,
+  as before. An assembly declares them as `databasePool.max` and
+  `databasePool.jobsMax` in `kelpie.config.ts`; the open-source assembly and
+  the scaffold read them from the environment. Set them lower on a small
+  managed database, so the old and new processes of a deploy fit under its
+  connection limit together. A value that is not a whole number above 0 stops
+  boot.
+  An assembly with its own entry point passes them on itself:
+  `connectDatabase(config.databaseUrl, logger, config.databasePool)` and
+  `createJobsRuntime({ …, poolMax: config.databasePool.jobsMax })`. Without
+  that, its pools keep the defaults.
+
+### Changed
+
+- **Idle query connections close after 30 seconds.** Before, an idle
+  connection stayed open until the process stopped, so a burst of traffic
+  kept its connections. `DATABASE_IDLE_TIMEOUT_SECONDS` (`databasePool.idleTimeoutSeconds`)
+  sets the time. No migration.
+
 ## [0.29.0] - 2026-12-05
 
 ### Added

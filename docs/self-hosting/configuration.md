@@ -21,6 +21,9 @@ A scaffolded project reads one file: `.env`, loaded by every script through `--e
 | `API_PORT` | dev only | The same number again, read by the Vite dev server's proxy. Not read by the API. |
 | `WEB_PORT` | dev only | The Vite dev server's port. Defaults to 5173. |
 | `DATABASE_URL` | yes | A `postgres://` or `postgresql://` connection string. |
+| `DATABASE_POOL_MAX` | no | The most connections one process opens for its queries. Default 10. |
+| `DATABASE_IDLE_TIMEOUT_SECONDS` | no | Seconds an idle query connection stays open before it closes. Default 30. |
+| `JOBS_POOL_MAX` | no | The most connections one process opens for the job queue. Default 10. A process that works jobs opens one more, for `LISTEN`. See [Production](production.md#database-connections) for sizing on a small database. |
 | `APP_BASE_URL` | yes | The address people reach this Kelpie on. Every emailed link — verification, password reset, invitation — is built from it, so a deployment must set its real public origin. |
 | `LOG_LEVEL` | yes | `debug`, `info`, `warn`, or `error`. One JSON line per log call. |
 | `WEB_BUNDLE_DIR` | production | The built web bundle to serve from the API process. Unset in development, where Vite serves the pages. See [Production](production.md). |
