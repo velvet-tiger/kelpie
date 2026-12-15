@@ -8,6 +8,25 @@ The packages share one version and release together. An assembly pins core, and 
 
 While the major version is `0`, a minor bump may break the API.
 
+## [Unreleased]
+
+### Security
+
+- **`@kelpie/server` no longer depends on `mailgen`.** mailgen's latest
+  release requires `juice ^8`, which brought in vulnerable `domutils` 2.8.0
+  (GHSA-67qx-9g9r-35qr and others), `dom-serializer` 1.4.1, `css-what` 6.2.2
+  and `juice` 8.1.0 itself (GHSA-pfw7-6c5v-2837, GHSA-7pph-rc7w-m95m). The
+  fixed `juice` 12 is ESM-only and mailgen cannot load it. `renderEmail` and
+  `renderTextEmail` now write the HTML part themselves, with every style
+  inline, so no template engine or CSS inliner runs at send time. Their
+  signatures are unchanged. The layout, colours and class names match the
+  old output. Whitespace and some markup details differ.
+- **`nodemailer` is now `^10.6.7`.** GHSA-qmf5-h269-h7pm is fixed in 10.6.5.
+  `@kelpie/server` depended on `^10.1.4` and the lockfile resolved 10.6.2.
+- **The publish workflow no longer keeps the GitHub token in `.git/config`.**
+  `actions/checkout` runs with `persist-credentials: false`. The job only
+  fetches from the public repository.
+
 ## [0.30.0] - 2026-12-12
 
 ### Security

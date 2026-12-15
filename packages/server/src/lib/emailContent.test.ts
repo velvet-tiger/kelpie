@@ -106,8 +106,8 @@ describe('renderEmail', () => {
   })
 
   it('is deterministic: the same content renders the same bytes', () => {
-    // The default mailgen footer stamps the current year; the fixed copyright
-    // line replaces it. Byte-equality catches any nondeterminism creeping back.
+    // The footer is fixed text with no year in it. Byte-equality catches any
+    // nondeterminism creeping in.
     const content = { intro: 'A bare message.' }
 
     expect(renderEmail(content, APP_BASE_URL)).toEqual(renderEmail(content, APP_BASE_URL))

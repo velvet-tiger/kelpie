@@ -65,6 +65,9 @@ jobs:
         with:
           # Full history, so the next step can see whether the tag is on main.
           fetch-depth: 0
+          # The job only fetches from the public repository and never pushes,
+          # so the token is not left in .git/config for later steps.
+          persist-credentials: false
 
       - uses: actions/setup-node@v5
         with:
