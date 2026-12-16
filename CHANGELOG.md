@@ -8,6 +8,19 @@ The packages share one version and release together. An assembly pins core, and 
 
 While the major version is `0`, a minor bump may break the API.
 
+## [Unreleased]
+
+### Security
+
+- **`nodemailer` is now `^10.6.7`.** GHSA-2rr7-3r8j-j22f is fixed in 10.6.7:
+  the address parser treated a trailing `@domain` after whitespace as a
+  display name while sending to the first domain, which could bypass a domain
+  allow-list. `@kelpie/server` depended on `^10.1.4` and the lockfile resolved
+  10.6.2. Kelpie does not use nodemailer's parser for a domain allow-list;
+  recipients and `EMAIL_FROM` go through `isSingleEmailAddress` /
+  `parseSenderAddress`, which refuse whitespace and a second `@`. Run
+  `npm update` in an assembly to pick the version up. No migration.
+
 ## [0.30.0] - 2026-12-12
 
 ### Security
