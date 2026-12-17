@@ -18,7 +18,7 @@
     "typecheck": "tsc --project tsconfig.server.json && tsc --project tsconfig.web.json"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.6",
+    "@hono/node-server": "^2.1.13",
     "@kelpie/server": "^0.30.0",
     "@kelpie/ui": "^0.30.0",
     "react": "^19.2.8",

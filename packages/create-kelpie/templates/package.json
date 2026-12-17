@@ -19,10 +19,10 @@
     "typecheck": "tsc --project tsconfig.server.json && tsc --project tsconfig.web.json"
   },
   "dependencies": {
-    "@hono/node-server": "^2.0.12",
+    "@hono/node-server": "^2.1.13",
     "@kelpie/server": "^__CORE_VERSION__",
     "@kelpie/ui": "^__CORE_VERSION__",
-    "hono": "^4.13.16",
+    "hono": "^4.13.27",
     "react": "^19.2.8",
     "react-dom": "^19.2.8"
   },
