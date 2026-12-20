@@ -68,7 +68,8 @@ jobs:
 
       - uses: actions/setup-node@v5
         with:
-          node-version-file: package.json
+          # Pin to 24.24.0 so publishes do not float onto Node 26 (CVE-2026-143945).
+          node-version: '24.24.0'
           registry-url: https://registry.npmjs.org
 
       # Trusted publishing needs npm 11.5.1 or later. The npm bundled with Node
