@@ -12,8 +12,9 @@ While the major version is `0`, a minor bump may break the API.
 
 ### Security
 
-- **`nodemailer` is now `^10.6.7`.** GHSA-2rr7-3r8j-j22f is fixed in 10.6.7:
-  the address parser treated a trailing `@domain` after whitespace as a
+- **`nodemailer` is now `^10.6.9`.** GHSA-2rr7-3r8j-j22f is fixed in 10.6.7
+  and GHSA-88gx-fmgj-xx9h in 10.6.9: the address parser treated a trailing
+  `@domain` after whitespace, or a second angle-addr after the mailbox, as a
   display name while sending to the first domain, which could bypass a domain
   allow-list. `@kelpie/server` depended on `^10.1.4` and the lockfile resolved
   10.6.2. Kelpie does not use nodemailer's parser for a domain allow-list;
