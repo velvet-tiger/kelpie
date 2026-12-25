@@ -12,15 +12,24 @@ While the major version is `0`, a minor bump may break the API.
 
 ### Security
 
-- **`nodemailer` is now `^10.6.9`.** GHSA-2rr7-3r8j-j22f is fixed in 10.6.7
-  and GHSA-88gx-fmgj-xx9h in 10.6.9: the address parser treated a trailing
-  `@domain` after whitespace, or a second angle-addr after the mailbox, as a
-  display name while sending to the first domain, which could bypass a domain
-  allow-list. `@kelpie/server` depended on `^10.1.4` and the lockfile resolved
-  10.6.2. Kelpie does not use nodemailer's parser for a domain allow-list;
-  recipients and `EMAIL_FROM` go through `isSingleEmailAddress` /
-  `parseSenderAddress`, which refuse whitespace and a second `@`. Run
+- **`hono` is now `^4.13.28`.** GHSA-mw99-gmf7-9h45 is fixed in 4.13.28: a
+  HEAD request ran the GET handler and left streaming bodies
+  (`streamSSE()`, `stream()`, `ReadableStream`) running. `@kelpie/server`
+  depended on `^4.13.16` and the lockfile resolved 4.13.23. Bulk-actions
+  routes use `stream` from `hono/streaming`. The create-kelpie template pin
+  moves with it so a new assembly does not hoist hono 5. Stays on 4.x. Run
   `npm update` in an assembly to pick the version up. No migration.
+- **`nodemailer` is now `^10.6.11`.** GHSA-2rr7-3r8j-j22f is fixed in 10.6.7,
+  GHSA-88gx-fmgj-xx9h in 10.6.9, and GHSA-ppgq-hq5v-jvjg in 10.6.11: the
+  address parser treated a trailing `@domain` after whitespace, a second
+  angle-addr after the mailbox, or an unclosed comment inside an unclosed
+  angle-addr, as a display name while sending to the first domain, which
+  could bypass a domain allow-list. `@kelpie/server` depended on `^10.6.9`
+  and the lockfile resolved 10.6.9. Kelpie does not use nodemailer's parser
+  for a domain allow-list; recipients and `EMAIL_FROM` go through
+  `isSingleEmailAddress` / `parseSenderAddress`, which refuse whitespace and
+  a second `@`. Stays on 10.x. Run `npm update` in an assembly to pick the
+  version up. No migration.
 
 ## [0.30.0] - 2026-12-12
 
