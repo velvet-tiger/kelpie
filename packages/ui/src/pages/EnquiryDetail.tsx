@@ -339,7 +339,7 @@ function EnquirySidebar({ enquiry }: { readonly enquiry: Enquiry }): React.JSX.E
           options={members.members.map((member) => ({
             id: member.id,
             label: member.name,
-            meta: member.email,
+            meta: member.email ?? undefined,
           }))}
           value={enquiry.ownerId ?? ''}
           onChange={(ownerId) => {

@@ -388,7 +388,7 @@ function EventSidebar({ event }: { readonly event: CrmEvent }): React.JSX.Elemen
           options={members.members.map((member) => ({
             id: member.id,
             label: member.name,
-            meta: member.email,
+            meta: member.email ?? undefined,
           }))}
           value={event.ownerId ?? ''}
           onChange={(ownerId) => {

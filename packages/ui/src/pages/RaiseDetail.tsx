@@ -359,7 +359,7 @@ function RaiseSidebar({ raise }: { readonly raise: Raise }): React.JSX.Element {
           options={members.members.map((member) => ({
             id: member.id,
             label: member.name,
-            meta: member.email,
+            meta: member.email ?? undefined,
           }))}
           value={raise.ownerId ?? ''}
           onChange={(ownerId) => {

@@ -497,6 +497,7 @@ export type {
   OAuthWorkspaceChoice,
 } from './oauth.ts'
 export {
+  API_KEY_ADMIN_READ_ONLY_RESOURCES,
   API_KEY_ADMIN_RESOURCES,
   API_KEY_DEFAULT_SCOPES,
   API_KEY_EXTRA_SCOPES,

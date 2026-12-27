@@ -59,16 +59,18 @@ import {
 
 /**
  * What a client gets when it names no scope: enough to read and write CRM
- * records, read the pipeline stages a record moves through, and read the
- * workspace record. No change to the workspace, no members or invitations, no
- * delete, and no write to the handbook. A tool that needs more answers
- * `insufficient_scope` and the client asks the user again.
+ * records, read the pipeline stages a record moves through, read the workspace
+ * record, and find the member an owner field names. No change to the workspace,
+ * no member emails, no invitations, no delete, and no write to the handbook. A
+ * tool that needs more answers `insufficient_scope` and the client asks the
+ * user again.
  */
 export const DEFAULT_SCOPES: readonly ApiKeyScope[] = [
   'read:objects',
   'write:objects',
   'pipeline_stages:read',
   'workspace:read',
+  'member_names:read',
 ]
 
 /**

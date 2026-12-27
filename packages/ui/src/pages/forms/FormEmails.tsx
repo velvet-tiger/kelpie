@@ -152,6 +152,11 @@ function recipientKey(recipient: FormEmailRecipient): string {
   return recipient.kind === 'member' ? `member:${recipient.memberId}` : `address:${recipient.address}`
 }
 
+/** The name alone when the API left the email out. */
+function memberText(member: Member): string {
+  return member.email === null ? member.name : `${member.name} (${member.email})`
+}
+
 function recipientText(recipient: FormEmailRecipient, members: readonly Member[]): string {
   if (recipient.kind === 'address') {
     return recipient.address
@@ -159,7 +164,7 @@ function recipientText(recipient: FormEmailRecipient, members: readonly Member[]
 
   const member = members.find((candidate) => candidate.id === recipient.memberId)
 
-  return member === undefined ? 'A former member' : `${member.name} (${member.email})`
+  return member === undefined ? 'A former member' : memberText(member)
 }
 
 /** Loose on purpose: the server has the real check, and says why it refuses. */
@@ -220,7 +225,7 @@ function RecipientList({
           <option value="">Pick a member…</option>
           {remainingMembers.map((member) => (
             <option key={member.id} value={member.id}>
-              {member.name} ({member.email})
+              {memberText(member)}
             </option>
           ))}
         </select>
@@ -313,7 +318,7 @@ function ReplyToPicker({
           <option value={NO_REPLY_TO}>The sending address (no Reply-To)</option>
           {members.map((member) => (
             <option key={member.id} value={member.id}>
-              {member.name} ({member.email})
+              {memberText(member)}
             </option>
           ))}
           <option value={ADDRESS_REPLY_TO}>Another address…</option>

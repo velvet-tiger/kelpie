@@ -10,7 +10,7 @@ import { limitFor } from '../../runtime/entitlements.ts'
 import { moduleCapabilityName } from '../../runtime/moduleConfig.ts'
 import type { Transaction, TransactionScope } from '../../runtime/transaction.ts'
 import { isBearerActor, toEventActor } from '../../lib/actor.ts'
-import { requireApiKeyScope } from '../../lib/apiKeyScopes.ts'
+import { hasApiKeyScope, requireApiKeyScope } from '../../lib/apiKeyScopes.ts'
 import type { Actor, SessionActor } from '../auth/actor.ts'
 import './events.ts'
 import * as authRepository from '../auth/repository.ts'
@@ -77,7 +77,7 @@ export interface MemberView {
   readonly role: MemberRole
   readonly joinedAt: Date
   readonly name: string
-  readonly email: string
+  readonly email: string | null
 }
 
 export interface InviteView {
@@ -143,6 +143,7 @@ export interface WorkspaceService {
    *   is destroying, so an unintended `DELETE` at the right id does nothing.
    */
   remove(actor: Actor, workspaceId: string, confirmName: string): Promise<void>
+  /** Every member. `email` is null for a credential without `members:read`. */
   listMembers(actor: Actor, workspaceId: string): Promise<readonly MemberView[]>
   /** Changes a member's role, or transfers ownership when `role` is `owner`. */
   setMemberRole(actor: Actor, workspaceId: string, memberId: string, role: MemberRole): Promise<MemberView>
@@ -609,8 +610,9 @@ export function createWorkspaceService(dependencies: WorkspaceDependencies): Wor
     async listMembers(actor, workspaceId) {
       await requireMembership(actor, workspaceId, 'member')
       const records = await repository.listMembers(dependencies.db, workspaceId)
+      const views = records.map(toMemberView)
 
-      return records.map(toMemberView)
+      return hasApiKeyScope(actor, 'members:read') ? views : views.map((view) => ({ ...view, email: null }))
     },
 
     async setMemberRole(actor, workspaceId, memberId, role) {
