@@ -79,9 +79,11 @@ export const API_KEY_OBJECT_CONFIG_RESOURCES = [
 /** Workspace administration surfaces. */
 export const API_KEY_ADMIN_RESOURCES = [
   'workspace',
-  // Its own scope, not `workspace`: an invitation holds the invitee's email, so
-  // reading the members and invitations is not part of reading the workspace.
+  // Their own scopes, not `workspace`: each holds email addresses, so reading
+  // them is not part of reading the workspace. Invitations are apart from
+  // members, so a credential can know the team without knowing who is invited.
   'members',
+  'invitations',
   'import_export',
   'webhooks',
   'api_keys',
@@ -93,6 +95,14 @@ export const API_KEY_ADMIN_RESOURCES = [
   'ai',
 ] as const
 
+/**
+ * Read-only administration surfaces.
+ *
+ * `member_names` is the member list without email addresses: enough to find
+ * the member id that an owner field takes. `members:read` covers it.
+ */
+export const API_KEY_ADMIN_READ_ONLY_RESOURCES = ['member_names'] as const
+
 type ObjectDataResource = (typeof API_KEY_OBJECT_DATA_RESOURCES)[number]
 
 type WritableResource =
@@ -103,6 +113,7 @@ type WritableResource =
 type ReadableResource =
   | WritableResource
   | (typeof API_KEY_OBJECT_READ_ONLY_RESOURCES)[number]
+  | (typeof API_KEY_ADMIN_READ_ONLY_RESOURCES)[number]
 
 function readScope(resource: ReadableResource): `${ReadableResource}:read` {
   return `${resource}:read`
@@ -127,7 +138,10 @@ const OBJECT_DATA_DELETE_SCOPES = API_KEY_OBJECT_DATA_RESOURCES.map(deleteScope)
 const OBJECT_CONFIG_READ_SCOPES = API_KEY_OBJECT_CONFIG_RESOURCES.map(readScope)
 const OBJECT_CONFIG_WRITE_SCOPES = API_KEY_OBJECT_CONFIG_RESOURCES.map(writeScope)
 
-const ADMIN_READ_SCOPES = API_KEY_ADMIN_RESOURCES.map(readScope)
+const ADMIN_READ_SCOPES = [
+  ...API_KEY_ADMIN_RESOURCES.map(readScope),
+  ...API_KEY_ADMIN_READ_ONLY_RESOURCES.map(readScope),
+] as const
 const ADMIN_WRITE_SCOPES = API_KEY_ADMIN_RESOURCES.map(writeScope)
 
 /**
@@ -264,8 +278,11 @@ export const API_KEY_SCOPE_LABELS: Readonly<Record<ApiKeyScope, string>> = {
   'consent_purposes:write': 'Consent purposes (write)',
   'workspace:read': 'Workspace (read)',
   'workspace:write': 'Workspace (write)',
-  'members:read': 'Members and invitations (read)',
-  'members:write': 'Members and invitations (write)',
+  'members:read': 'Members (read)',
+  'members:write': 'Members (write)',
+  'invitations:read': 'Invitations (read)',
+  'invitations:write': 'Invitations (write)',
+  'member_names:read': 'Member names, without emails (read)',
   'import_export:read': 'Import / export (read)',
   'import_export:write': 'Import / export (write)',
   'webhooks:read': 'Webhooks (read)',
@@ -388,7 +405,10 @@ export const API_KEY_SCOPE_GROUPS: readonly ApiKeyScopeGroup[] = [
   },
   {
     label: 'Workspace admin',
-    resources: API_KEY_ADMIN_RESOURCES.map((resource) => writableRow(resource)),
+    resources: [
+      ...API_KEY_ADMIN_RESOURCES.map((resource) => writableRow(resource)),
+      ...API_KEY_ADMIN_READ_ONLY_RESOURCES.map((resource) => readRow(resource)),
+    ],
   },
 ]
 
@@ -429,9 +449,9 @@ export function expandApiKeyScopes(scopes: readonly ApiKeyScope[]): ReadonlySet<
 /**
  * Whether a stored scope set satisfies a required granular scope. Empty stored = full access.
  *
- * Write implies read for the same resource. Nothing implies delete, and
- * delete implies nothing: a key that can remove a record by id need not be
- * able to read or change one.
+ * Write implies read for the same resource, and reading members implies
+ * reading their names. Nothing implies delete, and delete implies nothing: a
+ * key that can remove a record by id need not be able to read or change one.
  */
 export function satisfiesApiKeyScope(
   stored: readonly ApiKeyScope[],
@@ -455,7 +475,7 @@ export function satisfiesApiKeyScope(
     }
   }
 
-  return false
+  return required === 'member_names:read' && satisfiesApiKeyScope(stored, 'members:read')
 }
 
 /**

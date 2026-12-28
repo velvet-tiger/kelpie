@@ -10,6 +10,24 @@ While the major version is `0`, a minor bump may break the API.
 
 ## [Unreleased]
 
+### Changed
+
+- **Default MCP sign-in lists the members, without their emails.** A new scope,
+  `member_names:read`, is part of the default. `workspace_members_list` and
+  `GET /v1/workspaces/:id/members` answer under it with each member's id, name,
+  role and join date, and `email` as `null`. An agent can now find the member id
+  that an owner field takes. `members:read` covers the new scope and still shows
+  emails. An existing connection gets the new scope when its user approves it
+  again.
+- **Invitations have their own scopes.** `invitations:read` reads them and
+  `invitations:write` sends, resends and revokes them. `members:read` and
+  `members:write` now cover members only, so a new key that sends invitations
+  needs `invitations:write`. Migration 0072 keeps existing access. Each stored
+  API key, grant and token that holds a `members` scope gets the matching
+  `invitations` scope.
+- **`Member.email` in `@kelpie/schemas` is now `string | null`.** Code that
+  reads it must handle `null`.
+
 ### Security
 
 - **`@kelpie/server` no longer depends on `mailgen`.** mailgen's latest

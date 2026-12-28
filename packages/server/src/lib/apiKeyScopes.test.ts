@@ -46,6 +46,21 @@ describe('expandApiKeyScopes', () => {
 })
 
 describe('satisfiesApiKeyScope', () => {
+  it('covers the member names with either members scope, and never the other way round', () => {
+    expect(satisfiesApiKeyScope(['members:read'], 'member_names:read')).toBe(true)
+    expect(satisfiesApiKeyScope(['members:write'], 'member_names:read')).toBe(true)
+    expect(satisfiesApiKeyScope(['write:admin'], 'member_names:read')).toBe(true)
+    expect(satisfiesApiKeyScope(['member_names:read'], 'members:read')).toBe(false)
+    expect(satisfiesApiKeyScope(['member_names:read'], 'invitations:read')).toBe(false)
+  })
+
+  it('keeps members and invitations apart', () => {
+    expect(satisfiesApiKeyScope(['members:write'], 'invitations:read')).toBe(false)
+    expect(satisfiesApiKeyScope(['invitations:write'], 'members:read')).toBe(false)
+    expect(satisfiesApiKeyScope(['invitations:write'], 'member_names:read')).toBe(false)
+    expect(satisfiesApiKeyScope(['invitations:write'], 'invitations:read')).toBe(true)
+  })
+
   it('treats empty stored scopes as full access', () => {
     expect(satisfiesApiKeyScope([], 'webhooks:write')).toBe(true)
   })
@@ -248,18 +263,18 @@ describe('resolveRestScope', () => {
     expect(resolveRestScope('DELETE', '/v1/consent_purposes/cp_1')).toBe('consent_purposes:write')
     expect(resolveRestScope('DELETE', '/v1/import/jobs/imp_1')).toBe('import_export:write')
     expect(resolveRestScope('DELETE', '/v1/workspaces/ws_1/members/mem_1')).toBe('members:write')
-    expect(resolveRestScope('DELETE', '/v1/workspaces/ws_1/invites/inv_1')).toBe('members:write')
+    expect(resolveRestScope('DELETE', '/v1/workspaces/ws_1/invites/inv_1')).toBe('invitations:write')
     expect(resolveRestScope('DELETE', '/v1/workspaces/ws_1')).toBe('workspace:write')
   })
 
   it('gives members and invitations their own scopes, apart from the workspace record', () => {
     expect(resolveRestScope('GET', '/v1/workspaces/ws_1')).toBe('workspace:read')
     expect(resolveRestScope('PATCH', '/v1/workspaces/ws_1')).toBe('workspace:write')
-    expect(resolveRestScope('GET', '/v1/workspaces/ws_1/members')).toBe('members:read')
-    expect(resolveRestScope('GET', '/v1/workspaces/ws_1/invites')).toBe('members:read')
+    expect(resolveRestScope('GET', '/v1/workspaces/ws_1/members')).toBe('member_names:read')
+    expect(resolveRestScope('GET', '/v1/workspaces/ws_1/invites')).toBe('invitations:read')
     expect(resolveRestScope('PATCH', '/v1/workspaces/ws_1/members/mem_1')).toBe('members:write')
-    expect(resolveRestScope('POST', '/v1/workspaces/ws_1/invites')).toBe('members:write')
-    expect(resolveRestScope('POST', '/v1/workspaces/ws_1/invites/inv_1/resend')).toBe('members:write')
+    expect(resolveRestScope('POST', '/v1/workspaces/ws_1/invites')).toBe('invitations:write')
+    expect(resolveRestScope('POST', '/v1/workspaces/ws_1/invites/inv_1/resend')).toBe('invitations:write')
   })
 
   it('needs forms write to regenerate a slug, duplicate a form, or release a held submission', () => {

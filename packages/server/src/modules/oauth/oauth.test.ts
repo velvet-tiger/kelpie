@@ -329,7 +329,7 @@ describe.skipIf(connectionString === undefined)('oauth', () => {
         expect(body).toMatchObject({
           resource: RESOURCE,
           authorization_servers: [TEST_APP_BASE_URL],
-          scopes_supported: ['read:objects', 'write:objects', 'pipeline_stages:read', 'workspace:read'],
+          scopes_supported: ['read:objects', 'write:objects', 'pipeline_stages:read', 'workspace:read', 'member_names:read'],
         })
       }
     })
@@ -354,7 +354,7 @@ describe.skipIf(connectionString === undefined)('oauth', () => {
 
       expect(response.status).toBe(401)
       expect(response.headers.get('WWW-Authenticate')).toBe(
-        `Bearer resource_metadata="${TEST_APP_BASE_URL}/.well-known/oauth-protected-resource/mcp", scope="read:objects write:objects pipeline_stages:read workspace:read"`,
+        `Bearer resource_metadata="${TEST_APP_BASE_URL}/.well-known/oauth-protected-resource/mcp", scope="read:objects write:objects pipeline_stages:read workspace:read member_names:read"`,
       )
     })
 
@@ -379,7 +379,7 @@ describe.skipIf(connectionString === undefined)('oauth', () => {
       expect(view).toMatchObject({
         client_name: 'Test Agent',
         client_host: 'an app on this computer',
-        scopes: ['read:objects', 'write:objects', 'pipeline_stages:read', 'workspace:read'],
+        scopes: ['read:objects', 'write:objects', 'pipeline_stages:read', 'workspace:read', 'member_names:read'],
         workspaces: [{ id: workspaceId, name: 'Acme', role: 'owner' }],
       })
 
@@ -388,6 +388,7 @@ describe.skipIf(connectionString === undefined)('oauth', () => {
         'write:objects',
         'pipeline_stages:read',
         'workspace:read',
+        'member_names:read',
       ])
 
       expect(`${redirect.origin}${redirect.pathname}`).toBe(REDIRECT)
@@ -402,7 +403,7 @@ describe.skipIf(connectionString === undefined)('oauth', () => {
       expect(tokens).toMatchObject({
         token_type: 'Bearer',
         expires_in: 3600,
-        scope: 'read:objects write:objects pipeline_stages:read workspace:read',
+        scope: 'read:objects write:objects pipeline_stages:read workspace:read member_names:read',
       })
       expect(readString(tokens, 'access_token')).toMatch(/^kp_oat_/u)
       expect(readString(tokens, 'refresh_token')).toMatch(/^kp_ort_/u)
@@ -1145,7 +1146,7 @@ describe.skipIf(connectionString === undefined)('oauth', () => {
       const extras = ['decisions:commit', 'handbook:write', 'delete:objects']
 
       expect(await plain.json()).toMatchObject({
-        scopes: [...DEFAULT, 'pipeline_stages:read', 'workspace:read'],
+        scopes: [...DEFAULT, 'pipeline_stages:read', 'workspace:read', 'member_names:read'],
         extra_scopes: extras,
       })
       // Asked for by name, it is still offered as an extra, so the page starts it clear.
@@ -1407,10 +1408,10 @@ describe.skipIf(connectionString === undefined)('oauth', () => {
       expect((await callTool(accessToken, 'people_get', { id: readString(person, 'id') })).status).toBe(200)
     })
 
-    it('gives a default sign-in the stages and the workspace record, and still no members or delete', async () => {
+    it('gives a default sign-in the stages, the workspace record and the member names, and still no emails, invitations or delete', async () => {
       const { cookie, workspaceId } = await owner()
       const clientId = await registerPublicClient()
-      const granted = ['read:objects', 'write:objects', 'pipeline_stages:read', 'workspace:read']
+      const granted = ['read:objects', 'write:objects', 'pipeline_stages:read', 'workspace:read', 'member_names:read']
       const redirect = await approve(cookie, await startRequest(clientId), workspaceId, granted)
       const tokens: unknown = await (await exchange(clientId, redirect.searchParams.get('code') ?? '')).json()
       const accessToken = readString(tokens, 'access_token')
@@ -1418,14 +1419,18 @@ describe.skipIf(connectionString === undefined)('oauth', () => {
 
       expect((await callTool(accessToken, 'pipeline_stages_list')).status).toBe(200)
       expect((await callTool(accessToken, 'workspace_get')).status).toBe(200)
-      expect((await callTool(accessToken, 'workspace_members_list')).status).toBe(403)
+
+      const members = await toolPayload(await callTool(accessToken, 'workspace_members_list'))
+
+      expect(readList(members)).toEqual([expect.objectContaining({ role: 'owner', email: null })])
+      expect(readList(members)[0]).toHaveProperty('id', expect.any(String))
       expect((await callTool(accessToken, 'workspace_invites_list')).status).toBe(403)
 
       const deleted = await callTool(accessToken, 'people_delete', { id: readString(person, 'id') })
 
       expect(deleted.status).toBe(403)
       expect(deleted.headers.get('WWW-Authenticate')).toContain(
-        'scope="read:objects write:objects pipeline_stages:read workspace:read people:delete"',
+        'scope="read:objects write:objects pipeline_stages:read workspace:read member_names:read people:delete"',
       )
     })
 

@@ -79,7 +79,7 @@ const DELETE_ROUTE_SCOPES: Readonly<Record<string, string | null>> = {
   'DELETE /v1/import/jobs/:id': 'import_export:write',
   'DELETE /v1/workspaces/:id': 'workspace:write',
   'DELETE /v1/workspaces/:id/members/:memberId': 'members:write',
-  'DELETE /v1/workspaces/:id/invites/:inviteId': 'members:write',
+  'DELETE /v1/workspaces/:id/invites/:inviteId': 'invitations:write',
   'DELETE /v1/ai/settings': 'ai:write',
   // The route rule. With `replace: true` it deletes every page first, and the
   // service then asks for `handbook:delete` as well; a test below covers that.
@@ -122,7 +122,7 @@ const REMOVING_TOOL_SCOPES: Readonly<Record<string, string>> = {
   consent_purposes_delete: 'consent_purposes:write',
   webhooks_delete: 'webhooks:write',
   workspace_members_remove: 'members:write',
-  workspace_invites_revoke: 'members:write',
+  workspace_invites_revoke: 'invitations:write',
 }
 
 describe.skipIf(connectionString === undefined)('delete and handbook scopes', () => {
@@ -548,31 +548,115 @@ describe.skipIf(connectionString === undefined)('delete and handbook scopes', ()
   })
 
   describe('members and invitations have their own scopes', () => {
-    it('reads the workspace record under workspace read, and the members and invitations only under members read', async () => {
-      const workspaceOnly = await key(['workspace:read'])
-      const members = await key(['members:read'])
-      const base = `/v1/workspaces/${acme.workspaceId}`
+    const base = (): string => `/v1/workspaces/${acme.workspaceId}`
 
-      expect((await client.send('GET', base, { bearer: workspaceOnly })).status).toBe(200)
-      expect((await client.send('GET', `${base}/members`, { bearer: workspaceOnly })).status).toBe(403)
-      expect((await client.send('GET', `${base}/invites`, { bearer: workspaceOnly })).status).toBe(403)
-      expect((await client.send('GET', `${base}/members`, { bearer: members })).status).toBe(200)
-      expect((await client.send('GET', `${base}/invites`, { bearer: members })).status).toBe(200)
+    async function memberEmails(bearer: string): Promise<unknown[]> {
+      const response = await client.send('GET', `${base()}/members`, { bearer })
+
+      expect(response.status).toBe(200)
+
+      return readList(await response.json()).map((member) => member.email)
+    }
+
+    it('reads the workspace record under workspace read, and nothing about its people', async () => {
+      const bearer = await key(['workspace:read'])
+
+      expect((await client.send('GET', base(), { bearer })).status).toBe(200)
+      expect((await client.send('GET', `${base()}/members`, { bearer })).status).toBe(403)
+      expect((await client.send('GET', `${base()}/invites`, { bearer })).status).toBe(403)
     })
 
-    it('needs members write to change or remove a member, and to invite or revoke', async () => {
-      const reader = await key(['members:read'])
-      const writer = await key(['members:write'])
-      const base = `/v1/workspaces/${acme.workspaceId}`
+    it('lists members without their emails under member names read, and nothing more', async () => {
+      const bearer = await key(['member_names:read'])
+      const response = await client.send('GET', `${base()}/members`, { bearer })
+      const members = readList(await response.json())
 
-      expect((await client.send('PATCH', `${base}/members/mem_none`, { body: { role: 'member' }, bearer: reader })).status).toBe(403)
-      expect((await client.send('DELETE', `${base}/members/mem_none`, { bearer: reader })).status).toBe(403)
-      expect(
-        (await client.send('POST', `${base}/invites`, { body: { email: 'grace@example.com', role: 'member' }, bearer: reader })).status,
-      ).toBe(403)
-      expect(
-        (await client.send('POST', `${base}/invites`, { body: { email: 'grace@example.com', role: 'member' }, bearer: writer })).status,
-      ).toBe(201)
+      expect(response.status).toBe(200)
+      expect(members.length).toBeGreaterThan(0)
+
+      for (const member of members) {
+        expect(member).toMatchObject({ id: expect.any(String), name: expect.any(String), role: expect.any(String) })
+        expect(member.email).toBeNull()
+      }
+
+      expect((await client.send('GET', `${base()}/invites`, { bearer })).status).toBe(403)
+      expect((await client.send('DELETE', `${base()}/members/mem_none`, { bearer })).status).toBe(403)
+    })
+
+    it('shows member emails to members read, members write, a full-access key and a session', async () => {
+      for (const scopes of [['members:read'], ['members:write'], ['member_names:read', 'members:read']] as const) {
+        expect(await memberEmails(await key([...scopes])), scopes.join(' ')).toContainEqual(expect.stringContaining('@'))
+      }
+
+      const minted = await client.send('POST', '/v1/api-keys', {
+        body: { name: 'full', kind: 'workspace', full_access: true },
+        cookie: acme.cookie,
+      })
+
+      expect(await memberEmails(readString(await minted.json(), 'secret')), 'full access').toContainEqual(
+        expect.stringContaining('@'),
+      )
+
+      const session = await client.send('GET', `${base()}/members`, { cookie: acme.cookie })
+
+      expect(readList(await session.json()).map((member) => member.email)).toContainEqual(expect.stringContaining('@'))
+    })
+
+    it('reads invitations only under invitations read', async () => {
+      const invitations = await key(['invitations:read'])
+      const members = await key(['members:write'])
+
+      expect((await client.send('GET', `${base()}/invites`, { bearer: invitations })).status).toBe(200)
+      expect((await client.send('GET', `${base()}/members`, { bearer: invitations })).status).toBe(403)
+      expect((await client.send('GET', `${base()}/invites`, { bearer: members })).status).toBe(403)
+    })
+
+    it('needs members write to change a member, and invitations write to invite', async () => {
+      const reader = await key(['members:read', 'invitations:read'])
+      const members = await key(['members:write'])
+      const invitations = await key(['invitations:write'])
+      const invite = { email: 'grace@example.com', role: 'member' }
+
+      expect((await client.send('PATCH', `${base()}/members/mem_none`, { body: { role: 'member' }, bearer: reader })).status).toBe(403)
+      expect((await client.send('DELETE', `${base()}/members/mem_none`, { bearer: reader })).status).toBe(403)
+      expect((await client.send('DELETE', `${base()}/members/mem_none`, { bearer: invitations })).status).toBe(403)
+      expect((await client.send('DELETE', `${base()}/members/mem_none`, { bearer: members })).status).toBe(404)
+      expect((await client.send('POST', `${base()}/invites`, { body: invite, bearer: reader })).status).toBe(403)
+      expect((await client.send('POST', `${base()}/invites`, { body: invite, bearer: members })).status).toBe(403)
+      expect((await client.send('POST', `${base()}/invites`, { body: invite, bearer: invitations })).status).toBe(201)
+    })
+
+    it('holds each member and invitation tool to the same scope as its route', async () => {
+      const tools: readonly (readonly [string, Record<string, unknown>, string, string])[] = [
+        ['workspace_members_list', {}, 'member_names:read', 'invitations:write'],
+        ['workspace_members_set_role', { member_id: 'mem_none', role: 'member' }, 'members:write', 'members:read'],
+        ['workspace_members_remove', { member_id: 'mem_none' }, 'members:write', 'invitations:write'],
+        ['workspace_invites_list', {}, 'invitations:read', 'members:write'],
+        ['workspace_invites_create', { email: 'grace@example.com', role: 'member' }, 'invitations:write', 'members:write'],
+        ['workspace_invites_resend', { invite_id: 'inv_none' }, 'invitations:write', 'members:write'],
+        ['workspace_invites_revoke', { invite_id: 'inv_none' }, 'invitations:write', 'members:write'],
+      ]
+
+      for (const [name, args, enough, notEnough] of tools) {
+        const allowed = await callTool(await key([enough]), name, args)
+        const refused = await callTool(await key([notEnough]), name, args)
+
+        // An id that does not exist answers not_found, which is past the scope check.
+        if (allowed.isError) {
+          expect(readRecord(allowed.payload.error).code, `${name} with ${enough}`).toBe('not_found')
+        }
+
+        expect(refused.isError, `${name} with ${notEnough}`).toBe(true)
+        expect(readRecord(refused.payload.error).code, `${name} with ${notEnough}`).toBe('forbidden')
+      }
+    })
+
+    it('shows emails over MCP under members read, and not under member names read', async () => {
+      const full = await callTool(await key(['members:read']), 'workspace_members_list', {})
+      const names = await callTool(await key(['member_names:read']), 'workspace_members_list', {})
+
+      expect(readList(full.payload).map((member) => member.email)).toContainEqual(expect.stringContaining('@'))
+      expect(readList(names.payload).map((member) => member.email)).toEqual([null])
     })
 
     it('keeps member access for a key that holds write:all or write:admin', async () => {

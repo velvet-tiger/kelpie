@@ -15,7 +15,8 @@ export interface Member {
   readonly id: string
   readonly userId: string
   readonly name: string
-  readonly email: string
+  /** Null when the credential that asked holds `member_names:read` and not `members:read`. */
+  readonly email: string | null
   readonly role: MemberRole
   readonly joinedAt: Date
 }
@@ -25,7 +26,7 @@ export const memberSchema: z.ZodType<Member, unknown> = z
     id: idSchema,
     user_id: idSchema,
     name: z.string(),
-    email: z.string(),
+    email: z.string().nullable(),
     role: z.enum(MEMBER_ROLES),
     joined_at: timestampSchema,
   })

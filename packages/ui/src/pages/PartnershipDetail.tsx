@@ -351,7 +351,7 @@ function PartnershipSidebar({
           options={members.members.map((member) => ({
             id: member.id,
             label: member.name,
-            meta: member.email,
+            meta: member.email ?? undefined,
           }))}
           value={partnership.ownerId ?? ''}
           onChange={(ownerId) => {

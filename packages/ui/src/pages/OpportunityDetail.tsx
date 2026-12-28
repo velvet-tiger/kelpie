@@ -365,7 +365,7 @@ function OpportunitySidebar({
           options={members.members.map((member) => ({
             id: member.id,
             label: member.name,
-            meta: member.email,
+            meta: member.email ?? undefined,
           }))}
           value={opportunity.ownerId ?? ''}
           onChange={(ownerId) => {
