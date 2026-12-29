@@ -30,6 +30,20 @@ While the major version is `0`, a minor bump may break the API.
   `isSingleEmailAddress` / `parseSenderAddress`, which refuse whitespace and
   a second `@`. Stays on 10.x. Run `npm update` in an assembly to pick the
   version up. No migration.
+- **`nodemailer` is now `^11.4.1`.** GHSA-7pv9-32cg-2c45 is fixed in 11.3.1:
+  a connection URL could select the sendmail transport and run a command, or
+  override TLS settings. CVE-2026-160626 / GHSA-66j7-cqp9-q65m is fixed in
+  11.4.1: well-known `service` presets did not require STARTTLS. There is no
+  fixed 10.x release. `@kelpie/server` depended on `^10.6.11` and the
+  lockfile resolved 10.6.11. Kelpie builds the transport from separate
+  `SMTP_*` fields and uses no connection URLs or service presets, so neither
+  issue was reachable. Nodemailer 11 tightens address parsing (malformed
+  values are refused rather than guessed); recipients and `EMAIL_FROM`
+  already go through `isSingleEmailAddress` / `parseSenderAddress`, From is
+  passed as `{ name, address }`, and an address nodemailer refuses is already
+  a `PermanentEmailError`. The DefinitelyTyped package is removed:
+  nodemailer 11 ships its own types. Run `npm update` in an assembly to pick
+  the version up. No migration.
 
 ## [0.30.0] - 2026-12-12
 

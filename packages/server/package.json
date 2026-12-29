@@ -62,7 +62,7 @@
     "hono": "^4.13.28",
     "ipaddr.js": "^2.5.0",
     "mailgen": "^2.0.36",
-    "nodemailer": "^10.6.11",
+    "nodemailer": "^11.4.1",
     "openai": "^7.23.0",
     "pg-boss": "^12.31.0",
     "postgres": "^4.3.0",
@@ -74,7 +74,6 @@
   },
   "devDependencies": {
     "@types/node": "^26.1.2",
-    "@types/nodemailer": "^8.0.1",
     "drizzle-kit": "^0.31.10",
     "vite": "^8.3.8",
     "vitest": "^5.0.3"
