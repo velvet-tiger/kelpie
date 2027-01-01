@@ -51,8 +51,60 @@ While the major version is `0`, a minor bump may break the API.
   inline, so no template engine or CSS inliner runs at send time. Their
   signatures are unchanged. The layout, colours and class names match the
   old output. Whitespace and some markup details differ.
-- **`nodemailer` is now `^10.6.7`.** GHSA-qmf5-h269-h7pm is fixed in 10.6.5.
-  `@kelpie/server` depended on `^10.1.4` and the lockfile resolved 10.6.2.
+- **`ws` is now `^8.23.4` via a root `overrides` pin.** GHSA-w7p6-25gg-jppr
+  is fixed in 8.23.2 and GHSA-8862-65x6-997w in 8.23.4: crafted WebSocket
+  frames could throw an uncaught `TypeError`, or keep inflating after the
+  payload limit when `permessage-deflate` is on. Kelpie does not depend on
+  `ws` itself. The lockfile resolved 8.23.1 as a transitive of `happy-dom`
+  (`@kelpie/ui` tests) and of the optional `openai` peer. No migration.
+- **`pg-boss` is now `^12.41.0`.** GHSA-hv8m-hv26-jwwv is fixed in 12.41.0:
+  an instance with `migrate: true` ran commands stored in the `bam` table as
+  written, with its own database role. `@kelpie/server` depended on
+  `^12.31.0` and the lockfile resolved 12.40.1. Kelpie uses one
+  `DATABASE_URL` role for migrate and runtime, and the persistent instance
+  sets `migrate: false`; only the throwaway migrator sets `migrate: true`.
+  The lockfile resolves 12.44.1. Schema version 49 (from 48 in 12.42.0) adds
+  one index, which builds in the background, and rewrites no rows.
+  `jobs.migrate()` runs it. From 12.40.1 through 12.44.1 there is no
+  application API change: `PgBoss`, `fromDrizzle`, `GroupOptions`, and
+  `JobWithMetadata` keep the shapes `@kelpie/server` uses. 12.44.0 makes a
+  retry with `retryDelay` 0 run at once on a notify queue instead of waiting
+  for the poll, which matches the port's documented default; jobs that retry
+  in production set `retryDelay: 30` and `retryBackoff`. Run `npm update` in
+  an assembly to pick the version up.
+- **`hono` is now `^4.13.28`.** GHSA-mw99-gmf7-9h45 is fixed in 4.13.28: a
+  HEAD request ran the GET handler and left streaming bodies
+  (`streamSSE()`, `stream()`, `ReadableStream`) running. `@kelpie/server`
+  depended on `^4.13.16` and the lockfile resolved 4.13.23. Bulk-actions
+  routes use `stream` from `hono/streaming`. The create-kelpie template pin
+  moves with it so a new assembly does not hoist hono 5. Stays on 4.x. Run
+  `npm update` in an assembly to pick the version up. No migration.
+- **`nodemailer` is now `^10.6.11`.** GHSA-2rr7-3r8j-j22f is fixed in 10.6.7,
+  GHSA-88gx-fmgj-xx9h in 10.6.9, and GHSA-ppgq-hq5v-jvjg in 10.6.11: the
+  address parser treated a trailing `@domain` after whitespace, a second
+  angle-addr after the mailbox, or an unclosed comment inside an unclosed
+  angle-addr, as a display name while sending to the first domain, which
+  could bypass a domain allow-list. `@kelpie/server` depended on `^10.6.9`
+  and the lockfile resolved 10.6.9. Kelpie does not use nodemailer's parser
+  for a domain allow-list; recipients and `EMAIL_FROM` go through
+  `isSingleEmailAddress` / `parseSenderAddress`, which refuse whitespace and
+  a second `@`. This version also has the fix for GHSA-qmf5-h269-h7pm, from
+  10.6.5. Stays on 10.x. Run `npm update` in an assembly to pick the
+  version up. No migration.
+- **`nodemailer` is now `^11.4.1`.** GHSA-7pv9-32cg-2c45 is fixed in 11.3.1:
+  a connection URL could select the sendmail transport and run a command, or
+  override TLS settings. CVE-2026-160626 / GHSA-66j7-cqp9-q65m is fixed in
+  11.4.1: well-known `service` presets did not require STARTTLS. There is no
+  fixed 10.x release. `@kelpie/server` depended on `^10.6.11` and the
+  lockfile resolved 10.6.11. Kelpie builds the transport from separate
+  `SMTP_*` fields and uses no connection URLs or service presets, so neither
+  issue was reachable. Nodemailer 11 tightens address parsing (malformed
+  values are refused rather than guessed); recipients and `EMAIL_FROM`
+  already go through `isSingleEmailAddress` / `parseSenderAddress`, From is
+  passed as `{ name, address }`, and an address nodemailer refuses is already
+  a `PermanentEmailError`. The DefinitelyTyped package is removed:
+  nodemailer 11 ships its own types. Run `npm update` in an assembly to pick
+  the version up. No migration.
 - **The publish workflow no longer keeps the GitHub token in `.git/config`.**
   `actions/checkout` runs with `persist-credentials: false`. The job only
   fetches from the public repository.
