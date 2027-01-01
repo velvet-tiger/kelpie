@@ -2,6 +2,7 @@ import type { KelpieModule } from '../../runtime/module.ts'
 import { createActivityRecorder } from '../activities/index.ts'
 import { registerImportExportBulkActions } from './bulkActions.ts'
 import { importExportEvents } from './events.ts'
+import { importExportRoutes } from './openapi.ts'
 import { mountImportExportRoutes } from './routes.ts'
 import * as schema from './schema.ts'
 import { createImportExportService } from './service.ts'
@@ -43,6 +44,8 @@ export function createImportExportModule(migrationsDirectory: string): KelpieMod
       context.routes((router) => {
         mountImportExportRoutes(router, { db: context.db, now: context.now, service })
       })
+
+      context.describeRoutes(importExportRoutes)
 
       registerImportExportTools(context.mcp, service)
 

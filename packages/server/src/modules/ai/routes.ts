@@ -24,7 +24,7 @@ import type { AiRunView, AiService, AiSettingsChanges, AiSettingsView } from './
  * one, so a `deployment`-mode client posts nothing, as it always has. Strict,
  * so a misspelt `apikey` fails loudly instead of being ignored.
  */
-const settingsInput = z.strictObject({
+export const settingsInput = z.strictObject({
   provider: z.enum(AI_PROVIDERS).optional(),
   api_key: z.string().trim().min(1).max(500).nullable().optional(),
   model: z.string().trim().min(1).max(200).nullable().optional(),

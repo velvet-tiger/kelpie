@@ -38,6 +38,7 @@ const EXEMPT_ROUTES: Readonly<Record<string, string>> = {
   'GET /v1/public/workspaces/:workspaceId/forms/:formId/token': 'public',
   'GET /v1/public/workspaces/:workspaceId/forms/:formId/embed': 'public',
   'GET /v1/public/config': 'public',
+  'GET /v1/openapi.json': 'public',
   // Signing in and the signed-in person's own account. A key is not a person.
   'POST /v1/auth/signup': 'auth',
   'POST /v1/auth/login': 'auth',

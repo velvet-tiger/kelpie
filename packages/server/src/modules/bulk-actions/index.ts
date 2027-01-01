@@ -1,6 +1,7 @@
 import type { KelpieModule } from '../../runtime/module.ts'
 import { registerDefaultActions } from './defaultActions.ts'
 import { bulkActionsEvents } from './events.ts'
+import { bulkActionsRoutes } from './openapi.ts'
 import { mountBulkActionsRoutes } from './routes.ts'
 import { defineRunBulkJob } from './runner.ts'
 import * as schema from './schema.ts'
@@ -49,6 +50,8 @@ export function createBulkActionsModule(migrationsDirectory: string): KelpieModu
       context.routes((router) => {
         mountBulkActionsRoutes(router, { db: context.db, now: context.now, service })
       })
+
+      context.describeRoutes(bulkActionsRoutes)
 
       registerBulkActionsTools(context.mcp, service)
 

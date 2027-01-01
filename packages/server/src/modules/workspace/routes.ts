@@ -17,12 +17,12 @@ import {
 
 /** Wire shapes for `/v1/workspaces`. */
 
-const createBody = z.object({
+export const createBody = z.object({
   name: z.string().min(1).max(MAX_SHORT_TEXT_LENGTH),
   timezone: timezoneSchema,
 })
 
-const seedHandbookBodySchema = z.object({
+export const seedHandbookBodySchema = z.object({
   handbook_template: z.enum(HANDBOOK_TEMPLATE_IDS),
   replace: z.boolean().optional().default(false),
 })
@@ -43,7 +43,7 @@ export const memberRoleBody = z.object({ role: z.enum(MEMBER_ROLES) })
 
 export const moduleSettingBody = z.object({ enabled: z.boolean() })
 
-const acceptBody = z.object({ token: z.string().min(1).max(MAX_TOKEN_LENGTH) })
+export const acceptBody = z.object({ token: z.string().min(1).max(MAX_TOKEN_LENGTH) })
 
 export interface WorkspaceRoutesDependencies extends CredentialDependencies {
   readonly service: WorkspaceService

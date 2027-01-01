@@ -41,6 +41,9 @@ const statusByCode = {
   internal_error: 500,
 } as const satisfies Record<ErrorCode, number>
 
+/** Every code an error body can carry. */
+export const ERROR_CODES = Object.keys(statusByCode) as readonly ErrorCode[]
+
 export type ErrorStatus = (typeof statusByCode)[ErrorCode]
 
 export interface ErrorDetail {

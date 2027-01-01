@@ -16,6 +16,7 @@ import {
 } from '../bulkActionTargets.ts'
 import { registerPartnershipsBulkActions } from './bulkActions.ts'
 import { partnershipsEvents } from './events.ts'
+import { partnershipsRoutes } from './openapi.ts'
 import { mountPartnershipsRoutes } from './routes.ts'
 import * as schema from './schema.ts'
 import { createPartnershipsService } from './service.ts'
@@ -54,6 +55,8 @@ export function createPartnershipsModule(migrationsDirectory: string): KelpieMod
       context.routes((router) => {
         mountPartnershipsRoutes(router, { db: context.db, now: context.now, service, conversions })
       })
+
+      context.describeRoutes(partnershipsRoutes)
 
       registerPartnershipsTools(context.mcp, service, conversions)
 

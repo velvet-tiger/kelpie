@@ -1,4 +1,5 @@
 import type { KelpieModule } from '../../runtime/module.ts'
+import { apiKeysRoutes } from './openapi.ts'
 import { mountApiKeyRoutes } from './routes.ts'
 import * as schema from './schema.ts'
 import { createApiKeyService } from './service.ts'
@@ -27,6 +28,8 @@ export function createApiKeysModule(migrationsDirectory: string): KelpieModule {
       context.routes((router) => {
         mountApiKeyRoutes(router, { db: context.db, now: context.now, service })
       })
+
+      context.describeRoutes(apiKeysRoutes)
 
       return Promise.resolve()
     },

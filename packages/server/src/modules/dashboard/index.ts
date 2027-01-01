@@ -1,4 +1,5 @@
 import type { KelpieModule } from '../../runtime/module.ts'
+import { dashboardRoutes } from './openapi.ts'
 import { mountDashboardRoutes } from './routes.ts'
 import { createDashboardService } from './service.ts'
 import { registerDashboardTools } from './tools.ts'
@@ -41,6 +42,8 @@ export function createDashboardModule(): KelpieModule {
       context.routes((router) => {
         mountDashboardRoutes(router, { db: context.db, now: context.now, service })
       })
+
+      context.describeRoutes(dashboardRoutes)
 
       registerDashboardTools(context.mcp, service)
 

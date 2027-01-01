@@ -10,6 +10,7 @@
     "verify-packaging.ts",
     "release.ts",
     "publish.ts",
+    "openapi.ts",
     "eval-injection.ts",
     "eval-injection.cases.ts"
   ]

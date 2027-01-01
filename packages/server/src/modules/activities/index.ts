@@ -1,6 +1,7 @@
 import type { KelpieModule } from '../../runtime/module.ts'
 import { createActivityRecorder } from './recorder.ts'
 import type { ActivityDraft, ActivityRecorder } from './recorder.ts'
+import { activitiesRoutes } from './openapi.ts'
 import { mountActivitiesRoutes } from './routes.ts'
 import * as schema from './schema.ts'
 import { createActivitiesService } from './service.ts'
@@ -31,6 +32,8 @@ export function createActivitiesModule(migrationsDirectory: string): KelpieModul
       context.routes((router) => {
         mountActivitiesRoutes(router, { db: context.db, now: context.now, service })
       })
+
+      context.describeRoutes(activitiesRoutes)
 
       registerActivitiesTools(context.mcp, service)
 

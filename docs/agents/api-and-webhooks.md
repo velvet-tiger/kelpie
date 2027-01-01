@@ -22,6 +22,14 @@ Keys come from Admin → API keys (workspace) or Account → API keys (personal)
 - `POST` endpoints accept an `Idempotency-Key` header: replaying the key within 24 hours returns the original response instead of re-executing.
 - The workspace is implicit in your key. There is no workspace parameter anywhere.
 
+## OpenAPI
+
+`GET /v1/openapi.json` answers an OpenAPI 3.1 document for your Kelpie, with no credentials. It has every endpoint's parameters, request and response schemas, errors and scope. Use it to generate a client, or import it into an API tool. The document for the open-source modules is also in the repository, at [openapi.json](../openapi.json).
+
+Some rules do not fit in a schema, such as "send at least one of these two fields". Where an operation has one, its description says so, and the API answers `422` with the field named.
+
+Generate a client that ignores fields it does not know. Changes within `/v1` only add.
+
 ## Rate limits
 
 Key traffic on `/v1` is metered per key — 600 requests per 60 seconds by default. Over budget answers `429` with `Retry-After`; honour it and back off.

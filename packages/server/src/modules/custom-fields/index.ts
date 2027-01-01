@@ -2,6 +2,7 @@ import type { KelpieModule } from '../../runtime/module.ts'
 import { registerCustomFieldsBulkActions } from './bulkActions.ts'
 import { CUSTOM_FIELDS_LIMIT } from './capabilities.ts'
 import { customFieldsEvents } from './events.ts'
+import { customFieldsRoutes } from './openapi.ts'
 import { mountCustomFieldsRoutes } from './routes.ts'
 import * as schema from './schema.ts'
 import { createCustomFieldDefinitionsService } from './service.ts'
@@ -53,6 +54,8 @@ export function createCustomFieldsModule(migrationsDirectory: string): KelpieMod
       context.routes((router) => {
         mountCustomFieldsRoutes(router, { db: context.db, now: context.now, service })
       })
+
+      context.describeRoutes(customFieldsRoutes)
 
       registerCustomFieldsTools(context.mcp, service)
 

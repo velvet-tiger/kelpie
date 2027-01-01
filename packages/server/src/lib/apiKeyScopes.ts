@@ -41,6 +41,11 @@ export function isScopeExemptRoute(method: string, path: string): boolean {
     return true
   }
 
+  // The API description. It holds no workspace data, and a key with any scope may read it.
+  if (method === 'GET' && path === '/v1/openapi.json') {
+    return true
+  }
+
   if (path.startsWith('/v1/auth/')) {
     return true
   }

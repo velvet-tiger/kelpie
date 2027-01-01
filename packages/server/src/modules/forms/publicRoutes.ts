@@ -55,7 +55,7 @@ const MAX_ANSWER_LENGTH = 20_000
 const MAX_FIELD_ID_LENGTH = 200
 const MAX_SPAM_VALUE_LENGTH = 8192
 
-const submitBody = z.strictObject({
+export const submitBody = z.strictObject({
   answers: z.record(
     z.string().min(1).max(MAX_FIELD_ID_LENGTH),
     z.string().max(MAX_ANSWER_LENGTH),

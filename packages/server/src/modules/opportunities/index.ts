@@ -16,6 +16,7 @@ import {
 } from '../bulkActionTargets.ts'
 import { registerOpportunitiesBulkActions } from './bulkActions.ts'
 import { opportunitiesEvents } from './events.ts'
+import { opportunitiesRoutes } from './openapi.ts'
 import { mountOpportunitiesRoutes } from './routes.ts'
 import * as schema from './schema.ts'
 import { createOpportunitiesService } from './service.ts'
@@ -54,6 +55,8 @@ export function createOpportunitiesModule(migrationsDirectory: string): KelpieMo
       context.routes((router) => {
         mountOpportunitiesRoutes(router, { db: context.db, now: context.now, service, conversions })
       })
+
+      context.describeRoutes(opportunitiesRoutes)
 
       registerOpportunitiesTools(context.mcp, service, conversions)
 

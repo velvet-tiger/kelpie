@@ -9,6 +9,7 @@ import { missingTargets } from '../recordTargets.ts'
 import type { RecordTargetType } from '../recordTargets.ts'
 import { listsEvents } from './events.ts'
 import * as repository from './repository.ts'
+import { listsRoutes } from './openapi.ts'
 import { mountListsRoutes } from './routes.ts'
 import * as schema from './schema.ts'
 import { createListsService, typeMismatch } from './service.ts'
@@ -41,6 +42,8 @@ export function createListsModule(migrationsDirectory: string): KelpieModule {
       context.routes((router) => {
         mountListsRoutes(router, { db: context.db, now: context.now, service })
       })
+
+      context.describeRoutes(listsRoutes)
 
       registerListsTools(context.mcp, service)
 

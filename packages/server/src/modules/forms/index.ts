@@ -6,6 +6,7 @@ import type { KelpieModule } from '../../runtime/module.ts'
 import { createActivityRecorder } from '../activities/index.ts'
 import { defineSendFormEmailsJob } from './emailJob.ts'
 import { formsEvents } from './events.ts'
+import { formsRoutes } from './openapi.ts'
 import { mountPublicFormRoutes } from './publicRoutes.ts'
 import { mountFormsRoutes } from './routes.ts'
 import * as repository from './repository.ts'
@@ -157,6 +158,8 @@ export function createFormsModule(migrationsDirectory: string): KelpieModule {
           entitlements: context.entitlements,
         })
       })
+
+      context.describeRoutes(formsRoutes)
 
       registerFormsTools(context.mcp, { service, submissions, spamMarker, blockedSenders })
 

@@ -1,4 +1,5 @@
 import type { KelpieModule } from '../../runtime/module.ts'
+import { searchRoutes } from './openapi.ts'
 import { mountSearchRoutes } from './routes.ts'
 import { createSearchService } from './service.ts'
 import { registerSearchTools } from './tools.ts'
@@ -51,6 +52,8 @@ export function createSearchModule(): KelpieModule {
       context.routes((router) => {
         mountSearchRoutes(router, { db: context.db, now: context.now, service })
       })
+
+      context.describeRoutes(searchRoutes)
 
       registerSearchTools(context.mcp, service)
 

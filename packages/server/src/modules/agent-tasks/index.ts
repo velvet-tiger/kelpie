@@ -4,6 +4,7 @@ import type { KelpieModule } from '../../runtime/module.ts'
 import { createDispatchEngine, createHttpSender, defineDispatchJob } from './dispatch.ts'
 import type { SendDispatch } from './dispatch.ts'
 import { agentTasksEvents } from './events.ts'
+import { agentTasksRoutes } from './openapi.ts'
 import { mountAgentTasksRoutes } from './routes.ts'
 import * as schema from './schema.ts'
 import { createAgentTasksService } from './service.ts'
@@ -83,6 +84,8 @@ export function createAgentTasksModule(
       context.routes((router) => {
         mountAgentTasksRoutes(router, { db: context.db, now: context.now, service })
       })
+
+      context.describeRoutes(agentTasksRoutes)
 
       return Promise.resolve()
     },

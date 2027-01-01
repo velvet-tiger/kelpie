@@ -4,6 +4,7 @@ import type { KelpieModule } from '../../runtime/module.ts'
 import { MCP_ROUTE_PREFIX } from '../mcp/paths.ts'
 import type { Fetch } from './clients.ts'
 import { OAUTH_ROUTE_PREFIX } from './paths.ts'
+import { oauthRoutes } from './openapi.ts'
 import { createProtocolHandlers, mountOAuthRoutes } from './routes.ts'
 import * as schema from './schema.ts'
 import { DEFAULT_SCOPES, createOAuthService } from './service.ts'
@@ -65,6 +66,8 @@ export function createOAuthModule(migrationsDirectory: string, options: OAuthMod
       context.routes((router) => {
         mountOAuthRoutes(router, { db: context.db, now: context.now, service })
       })
+
+      context.describeRoutes(oauthRoutes)
 
       context.provideMcpAuthorization({
         resourceMetadataUrl: service.endpoints.resourceMetadataUrl,

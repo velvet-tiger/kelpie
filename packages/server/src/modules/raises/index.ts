@@ -16,6 +16,7 @@ import {
 } from '../bulkActionTargets.ts'
 import { registerRaisesBulkActions } from './bulkActions.ts'
 import { raisesEvents } from './events.ts'
+import { raisesRoutes } from './openapi.ts'
 import { mountRaisesRoutes } from './routes.ts'
 import * as schema from './schema.ts'
 import { createRaisesService } from './service.ts'
@@ -54,6 +55,8 @@ export function createRaisesModule(migrationsDirectory: string): KelpieModule {
       context.routes((router) => {
         mountRaisesRoutes(router, { db: context.db, now: context.now, service, conversions })
       })
+
+      context.describeRoutes(raisesRoutes)
 
       registerRaisesTools(context.mcp, service, conversions)
 

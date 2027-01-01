@@ -149,6 +149,27 @@ export type {
   VerifiedIdentity,
 } from './runtime/module.ts'
 
+export {
+  NO_CONTENT,
+  booleanQuery,
+  capQuery,
+  crudRoutes,
+  enumQuery,
+  idQuery,
+  pageQuery,
+  termQuery,
+} from './lib/routeDescriptions.ts'
+export type {
+  CrudResource,
+  NamedSchema,
+  QueryParameterDescription,
+  RequestBodyDescription,
+  ResponseDescription,
+  RouteDescription,
+} from './lib/routeDescriptions.ts'
+export { buildOpenApiDocument } from './lib/openapi.ts'
+export type { OpenApiDocument } from './lib/openapi.ts'
+
 export { ModuleBootError, orderModules } from './runtime/order.ts'
 
 export { createEntitlementRegistry, limitFor, requireCapability } from './runtime/entitlements.ts'

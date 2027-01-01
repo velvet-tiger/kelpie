@@ -6,6 +6,7 @@ import { RECORDS_LIMIT, SEATS_LIMIT, WORKSPACE_ACCESS } from './capabilities.ts'
 import { workspaceEvents } from './events.ts'
 import { defineSendInviteEmailJob } from './inviteEmailJob.ts'
 import * as repository from './repository.ts'
+import { workspaceRoutes } from './openapi.ts'
 import { mountWorkspaceRoutes } from './routes.ts'
 import * as schema from './schema.ts'
 import { createWorkspaceService } from './service.ts'
@@ -73,6 +74,8 @@ export function createWorkspaceModule(migrationsDirectory: string): KelpieModule
       context.routes((router) => {
         mountWorkspaceRoutes(router, { db: context.db, now: context.now, service })
       })
+
+      context.describeRoutes(workspaceRoutes)
 
       registerWorkspaceTools(context.mcp, service)
 

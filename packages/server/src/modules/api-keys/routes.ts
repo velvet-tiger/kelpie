@@ -20,7 +20,7 @@ import {
  * `scopes` absent or empty gives the default scopes. `full_access: true`
  * gives every scope, and the service refuses it together with `scopes`.
  */
-const createBody = z.object({
+export const createBody = z.object({
   name: z.string().min(1).max(MAX_SHORT_TEXT_LENGTH),
   kind: z.enum(KEY_KINDS),
   scopes: z.array(z.enum(API_KEY_SCOPES)).max(MAX_LIST_ITEMS).optional(),

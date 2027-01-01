@@ -28,40 +28,40 @@ import {
  * layer speaks `camelCase`. The mapping happens here and nowhere else.
  */
 
-const signUpBody = z.object({
+export const signUpBody = z.object({
   email: z.string().min(1).max(MAX_SHORT_TEXT_LENGTH),
   name: z.string().min(1).max(MAX_SHORT_TEXT_LENGTH),
   password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
 })
 
-const logInBody = z.object({
+export const logInBody = z.object({
   email: z.string().min(1).max(MAX_SHORT_TEXT_LENGTH),
   password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
 })
 
-const resetRequestBody = z.object({
+export const resetRequestBody = z.object({
   email: z.string().min(1).max(MAX_SHORT_TEXT_LENGTH),
 })
 
-const resetConfirmBody = z.object({
+export const resetConfirmBody = z.object({
   token: z.string().min(1).max(MAX_TOKEN_LENGTH),
   password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
 })
 
-const changePasswordBody = z.object({
+export const changePasswordBody = z.object({
   current_password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
   new_password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
 })
 
-const switchWorkspaceBodySchema = z.object({
+export const switchWorkspaceBodySchema = z.object({
   workspace_id: z.string().min(1).max(MAX_ID_LENGTH),
 })
 
-const verifyEmailConfirmBody = z.object({
+export const verifyEmailConfirmBody = z.object({
   token: z.string().min(1).max(MAX_TOKEN_LENGTH),
 })
 
-const updateAccountBody = z
+export const updateAccountBody = z
   .strictObject({
     name: z.string().min(1).max(MAX_SHORT_TEXT_LENGTH),
     email: z.string().min(1).max(MAX_SHORT_TEXT_LENGTH),
@@ -73,7 +73,7 @@ const updateAccountBody = z
     path: ['current_password'],
   })
 
-const deleteAccountBodySchema = z.strictObject({
+export const deleteAccountBodySchema = z.strictObject({
   current_password: z.string().min(1).max(MAX_PASSWORD_LENGTH),
 })
 
@@ -95,7 +95,7 @@ const listViewBody: z.ZodType<ListViewPreference, unknown> = z
     }),
   )
 
-const updatePreferencesBody = z
+export const updatePreferencesBody = z
   .strictObject({
     timezone: timezoneSchema,
     theme: z.enum(THEME_PREFERENCES),

@@ -9,6 +9,7 @@ import type { EmailSender } from '../lib/email.ts'
 import type { IdFactory } from '../lib/ids.ts'
 import type { JobRegistry } from '../lib/jobs.ts'
 import type { Logger } from '../lib/logger.ts'
+import type { RouteDescription } from '../lib/routeDescriptions.ts'
 import type { SecretEncryptionConfig } from '../lib/secrets.ts'
 import type { BulkActionRegistry } from './bulkActions.ts'
 import type { EntitlementRegistry } from './entitlements.ts'
@@ -361,6 +362,14 @@ export interface ModuleContext extends ModuleServices {
    * declaration covers HEAD. A path this cannot read fails boot.
    */
   routeScopes(declarations: readonly RouteScopeDeclaration[]): void
+  /**
+   * Describes this module's `/v1` routes for `GET /v1/openapi.json`, both the
+   * ones from `routes` and the ones from `publicRoutes`. Changes nothing about
+   * how they behave. A route with no description works and is absent from the
+   * document, which anybody can read: leave out a route whose existence should
+   * not be public.
+   */
+  describeRoutes(descriptions: readonly RouteDescription[]): void
   /**
    * Registers a named transactional-mail provider. `name` is what the assembly
    * puts in `kelpie.config.ts`'s `email.provider`; the runtime resolves that

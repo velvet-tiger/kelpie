@@ -20,6 +20,7 @@ import { isTransientTransactionFailure } from '../lib/database.ts'
 import { AppError, describeThrown, describeValidationIssue, toErrorDetails } from '../lib/errors.ts'
 import type { JobRegistry } from '../lib/jobs.ts'
 import type { Logger } from '../lib/logger.ts'
+import type { RouteDescription } from '../lib/routeDescriptions.ts'
 import { bindBulkActionRegistry, createBulkActionStore } from './bulkActions.ts'
 import type { BulkActionStore } from './bulkActions.ts'
 import { createEntitlementRegistry, requireCapability } from './entitlements.ts'
@@ -70,6 +71,8 @@ export interface ModuleContributions {
    * middleware reads them after core's rules.
    */
   readonly routeScopeRules: readonly RouteScopeRule[]
+  /** What modules said about their own `/v1` routes, in registration order. */
+  readonly routeDescriptions: readonly RouteDescription[]
   /** In-process agent dispatchers, keyed by the `managed_by` value (the providing module's id). */
   readonly agentDispatchers: ReadonlyMap<string, AgentDispatcher>
   /** What the MCP endpoint's `401` advertises. Undefined when no module installed it. */
@@ -630,6 +633,7 @@ interface Accumulator {
   readonly schemas: SchemaContribution[]
   readonly mcpTools: McpTool[]
   readonly routeScopeRules: RouteScopeRule[]
+  readonly routeDescriptions: RouteDescription[]
   readonly agentDispatchers: Map<string, AgentDispatcher>
   readonly bulkActions: BulkActionStore
   mcpAuthorization?: { readonly value: McpAuthorization; readonly installedBy: string }
@@ -1015,6 +1019,10 @@ function createModuleContext(
       }
     },
 
+    describeRoutes(descriptions) {
+      accumulator.routeDescriptions.push(...descriptions)
+    },
+
     // No gate on either, unlike `routes`: a surface declared here owns its
     // own access rules, and a per-module `module.<id>` check would hand
     // workspaces a switch over deployment tooling they do not own.
@@ -1182,6 +1190,7 @@ export async function registerModules(options: ModuleRuntimeOptions): Promise<Mo
     schemas: [],
     mcpTools: [],
     routeScopeRules: [],
+    routeDescriptions: [],
     agentDispatchers: new Map(),
     bulkActions: createBulkActionStore(),
   }
@@ -1345,6 +1354,7 @@ export async function registerModules(options: ModuleRuntimeOptions): Promise<Mo
     schemas: accumulator.schemas,
     mcpTools: accumulator.mcpTools,
     routeScopeRules: accumulator.routeScopeRules,
+    routeDescriptions: accumulator.routeDescriptions,
     agentDispatchers: accumulator.agentDispatchers,
     mcpAuthorization: accumulator.mcpAuthorization?.value,
     events,

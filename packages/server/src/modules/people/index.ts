@@ -31,6 +31,7 @@ import { registerPeopleBulkActions } from './bulkActions.ts'
 import { peopleEvents } from './events.ts'
 import * as repository from './repository.ts'
 import type { PersonRecord } from './repository.ts'
+import { peopleRoutes } from './openapi.ts'
 import { mountPeopleRoutes } from './routes.ts'
 import * as schema from './schema.ts'
 import { createPeopleService } from './service.ts'
@@ -68,6 +69,8 @@ export function createPeopleModule(migrationsDirectory: string): KelpieModule {
       context.routes((router) => {
         mountPeopleRoutes(router, { db: context.db, now: context.now, service })
       })
+
+      context.describeRoutes(peopleRoutes)
 
       registerPeopleTools(context.mcp, service)
 

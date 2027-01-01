@@ -18,6 +18,7 @@ import {
 import { registerEventsBulkActions } from './bulkActions.ts'
 import { createAttendancesService } from './attendances.ts'
 import { crmEventsCatalog } from './catalog.ts'
+import { eventsRoutes } from './openapi.ts'
 import { mountEventsRoutes } from './routes.ts'
 import * as schema from './schema.ts'
 import { createEventsService } from './service.ts'
@@ -60,6 +61,8 @@ export function createEventsModule(migrationsDirectory: string): KelpieModule {
       context.routes((router) => {
         mountEventsRoutes(router, { db: context.db, now: context.now, events, attendances })
       })
+
+      context.describeRoutes(eventsRoutes)
 
       registerEventsTools(context.mcp, { events, attendances })
 

@@ -1,5 +1,6 @@
 import type { KelpieModule } from '../../runtime/module.ts'
 import { createActivityRecorder } from '../activities/index.ts'
+import { emailDomainLinkerRoutes } from './openapi.ts'
 import { mountEmailDomainLinkerRoutes } from './routes.ts'
 import { createEmailDomainLinkerService } from './service.ts'
 
@@ -31,6 +32,8 @@ export function createEmailDomainLinkerModule(): KelpieModule {
       context.routes((router) => {
         mountEmailDomainLinkerRoutes(router, { db: context.db, now: context.now, service })
       })
+
+      context.describeRoutes(emailDomainLinkerRoutes)
 
       return Promise.resolve()
     },

@@ -11,6 +11,7 @@ import {
 } from '../bulkActionTargets.ts'
 import { registerDecisionsBulkActions } from './bulkActions.ts'
 import { decisionsEvents } from './events.ts'
+import { decisionsRoutes } from './openapi.ts'
 import { mountDecisionsRoutes } from './routes.ts'
 import * as schema from './schema.ts'
 import { createDecisionsService } from './service.ts'
@@ -44,6 +45,8 @@ export function createDecisionsModule(migrationsDirectory: string): KelpieModule
       context.routes((router) => {
         mountDecisionsRoutes(router, { db: context.db, now: context.now, service })
       })
+
+      context.describeRoutes(decisionsRoutes)
 
       registerDecisionsTools(context.mcp, service)
 

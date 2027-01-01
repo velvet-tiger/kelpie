@@ -48,7 +48,7 @@ const columnMapSchema = z.record(
   z.string().max(MAX_SHORT_TEXT_LENGTH).nullable(),
 )
 
-const createJobForm = z.object({
+export const createJobForm = z.object({
   source: z.enum(IMPORT_SOURCES),
   object: z.enum(IMPORT_OBJECTS),
   conflict_mode: z.enum(IMPORT_CONFLICT_MODES).default('skip'),

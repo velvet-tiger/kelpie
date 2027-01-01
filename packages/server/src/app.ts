@@ -34,6 +34,7 @@ import {
   createWorkspaceAccessMiddleware,
   requireWorkspaceAccess,
 } from './modules/workspace/workspaceAccessMiddleware.ts'
+import { createOpenApiRouter } from './openapiRouter.ts'
 import type { ModuleContributions } from './runtime/registry.ts'
 
 /**
@@ -303,6 +304,7 @@ export function createApp(dependencies: AppDependencies): Hono<AppBindings> {
 
   app.route(MCP_ROUTE_PREFIX, mcp.transport)
   app.route('/v1', mcp.catalog)
+  app.route('/v1', createOpenApiRouter(dependencies.contributions))
 
   // The OAuth protocol endpoints are declared by core's `oauth` module through
   // `appRoute`, which puts nothing in front of a route. They take no Kelpie

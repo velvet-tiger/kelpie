@@ -70,7 +70,7 @@ export const updateBody = z.strictObject(decisionShape).partial()
  * proposal that was edited since is refused instead of confirmed. It is
  * optional, so a caller with no copy of the decision can still confirm.
  */
-const confirmBody = z.strictObject({ updated_at: z.iso.datetime().optional() })
+export const confirmBody = z.strictObject({ updated_at: z.iso.datetime().optional() })
 
 export interface DecisionsRoutesDependencies extends CredentialDependencies {
   readonly service: DecisionsService

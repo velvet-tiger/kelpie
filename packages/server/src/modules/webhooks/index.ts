@@ -10,6 +10,7 @@ import {
 import type { SendDelivery } from './delivery.ts'
 import { webhookLimitsConfigSchema } from './limits.ts'
 import { subscribeDeliverableEvents } from './payloads.ts'
+import { webhooksRoutes } from './openapi.ts'
 import { mountWebhooksRoutes } from './routes.ts'
 import * as schema from './schema.ts'
 import { createWebhooksService } from './service.ts'
@@ -91,6 +92,8 @@ export function createWebhooksModule(
       context.routes((router) => {
         mountWebhooksRoutes(router, { db: context.db, now: context.now, service })
       })
+
+      context.describeRoutes(webhooksRoutes)
 
       registerWebhooksTools(context.mcp, service)
 

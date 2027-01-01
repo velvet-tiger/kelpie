@@ -14,6 +14,7 @@ import { registerHiringBulkActions } from './bulkActions.ts'
 import { createCandidatesService } from './candidates.ts'
 import { hiringEvents } from './events.ts'
 import { createRolesService } from './roles.ts'
+import { hiringRoutes } from './openapi.ts'
 import { mountHiringRoutes } from './routes.ts'
 import * as schema from './schema.ts'
 import { registerHiringTools } from './tools.ts'
@@ -59,6 +60,8 @@ export function createHiringModule(migrationsDirectory: string): KelpieModule {
       context.routes((router) => {
         mountHiringRoutes(router, { db: context.db, now: context.now, ...hiring })
       })
+
+      context.describeRoutes(hiringRoutes)
 
       registerHiringTools(context.mcp, hiring)
 

@@ -1,5 +1,6 @@
 import type { KelpieModule } from '../../runtime/module.ts'
 import { createActivityRecorder } from '../activities/index.ts'
+import { pipelinesRoutes } from './openapi.ts'
 import { mountPipelinesRoutes } from './routes.ts'
 import * as schema from './schema.ts'
 import { createPipelineStagesService } from './service.ts'
@@ -34,6 +35,8 @@ export function createPipelinesModule(migrationsDirectory: string): KelpieModule
       context.routes((router) => {
         mountPipelinesRoutes(router, { db: context.db, now: context.now, service })
       })
+
+      context.describeRoutes(pipelinesRoutes)
 
       registerPipelineTools(context.mcp, service)
 

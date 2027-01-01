@@ -16,6 +16,7 @@ import {
 } from '../bulkActionTargets.ts'
 import { registerEnquiriesBulkActions } from './bulkActions.ts'
 import { enquiriesEvents } from './events.ts'
+import { enquiriesRoutes } from './openapi.ts'
 import { mountEnquiriesRoutes } from './routes.ts'
 import * as schema from './schema.ts'
 import { createEnquiriesService } from './service.ts'
@@ -55,6 +56,8 @@ export function createEnquiriesModule(migrationsDirectory: string): KelpieModule
       context.routes((router) => {
         mountEnquiriesRoutes(router, { db: context.db, now: context.now, service, conversions })
       })
+
+      context.describeRoutes(enquiriesRoutes)
 
       registerEnquiriesTools(context.mcp, service, conversions)
 

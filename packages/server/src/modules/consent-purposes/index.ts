@@ -1,6 +1,7 @@
 import type { KelpieModule } from '../../runtime/module.ts'
 import { CONSENT_PURPOSES_LIMIT } from './capabilities.ts'
 import { consentPurposesEvents } from './events.ts'
+import { consentPurposesRoutes } from './openapi.ts'
 import { mountConsentPurposesRoutes } from './routes.ts'
 import * as schema from './schema.ts'
 import { createConsentPurposesService } from './service.ts'
@@ -39,6 +40,8 @@ export function createConsentPurposesModule(migrationsDirectory: string): Kelpie
       context.routes((router) => {
         mountConsentPurposesRoutes(router, { db: context.db, now: context.now, service })
       })
+
+      context.describeRoutes(consentPurposesRoutes)
 
       registerConsentPurposesTools(context.mcp, service)
 

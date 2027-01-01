@@ -341,7 +341,7 @@ export function createProtocolHandlers(service: OAuthService): OAuthProtocolHand
 
 // The consent page and connected apps, under /v1
 
-const approveBody = z.object({
+export const approveBody = z.object({
   workspace_ids: z.array(z.string().min(1).max(MAX_ID_LENGTH)).min(1).max(MAX_LIST_ITEMS),
   scopes: z.array(z.enum(API_KEY_SCOPES)).max(MAX_LIST_ITEMS),
 })

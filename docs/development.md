@@ -183,6 +183,7 @@ the database is already running.
 | `npm run build` | Compiles the three packages to JavaScript, then the web bundle |
 | `npm run verify:packaging` | Scaffolds a project from the packed tarballs and runs it. Needs Postgres. See [Packaging](#packaging) |
 | `npm run release <version>` | Versions, verifies, commits and tags a release. See [Releasing](#releasing) |
+| `npm run openapi:generate` | Writes `docs/openapi.json` from the route descriptions. Run it after changing a `/v1` route, a schema it uses or its `openapi.ts`; a test fails while the file is out of date. Needs no database |
 | `npm run eval:injection -- --dry-run` | Prints the prompts of the injection evaluation. A live run needs a provider key and costs money. See [Evaluating prompt injection](#evaluating-prompt-injection) |
 | `make publish` | Publishes the packages npm does not already have at the current version. CI does this when a release tag is pushed; this is the fallback |
 | `npm run lint` | oxlint across the repository. Silent means clean |

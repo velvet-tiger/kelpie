@@ -17,6 +17,7 @@ import { createAiExecutor } from './executor.ts'
 import type { AiPortResolution } from './executor.ts'
 import { createAiRunIdFactory } from './ids.ts'
 import { createPersonIntake } from './intake.ts'
+import { aiRoutes } from './openapi.ts'
 import { mountPersonIntakeRoutes } from './intakeRoutes.ts'
 import { registerPersonIntakeTools } from './intakeTools.ts'
 import type { IdFactory } from './ids.ts'
@@ -281,6 +282,8 @@ export function createAiModule(options: AiModuleOptions = {}): KelpieModule {
         mountAiRoutes(router, { db: context.db, now: context.now, service })
         mountPersonIntakeRoutes(router, { db: context.db, now: context.now, intake })
       })
+
+      context.describeRoutes(aiRoutes)
 
       context.agentDispatch.provide(createAiDispatcher(service))
 

@@ -34,6 +34,7 @@ For people connecting agents or building integrations.
 - [The AI module](agents/kelpie-ai.md) — run tasks on your own OpenAI or Anthropic key, with no receiver to write.
 - [API and webhooks](agents/api-and-webhooks.md) — calling the REST API and verifying webhook deliveries.
 - [API reference](api-reference.md) — every endpoint, and what is not built yet.
+- [OpenAPI document](openapi.json) — every endpoint as OpenAPI 3.1, for generating a client. A running Kelpie serves its own at `GET /v1/openapi.json`.
 
 ## Extending Kelpie
 

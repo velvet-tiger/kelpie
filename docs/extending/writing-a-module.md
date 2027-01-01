@@ -82,6 +82,33 @@ context.routeScopes([
 
 Routes from `publicRoutes` take no credentials and need no declaration. MCP tools declare their scope on the tool, as the next section shows.
 
+## Describing your routes
+
+`GET /v1/openapi.json` lists the routes that modules describe. Describe yours with the Zod schemas the routes already use:
+
+```ts
+import { pageQuery } from '@kelpie/server'
+
+context.describeRoutes([
+  {
+    method: 'GET',
+    path: '/flags',
+    operationId: 'flags_list',
+    tag: 'Flags',
+    summary: 'List flags',
+    query: pageQuery(FLAG_SORTS, '-created_at'),
+    responses: [{ status: 200, description: 'A page of flags.', page: { name: 'Flag', schema: flagSchema } }],
+  },
+])
+```
+
+- `path` is the path you gave the router. A route from `publicRoutes` starts with `/public`, and sets `access: 'anyone'`.
+- `operationId` is unique across the assembly. So is each schema `name`, unless it names the same schema object. A clash makes the document answer `500`, so request it once in a test.
+- The scope comes from `routeScopes`. Do not repeat it.
+- A schema is read from its input side. That is the wire shape of a schema that parses `snake_case` and transforms it.
+- `crudRoutes` describes the five routes of an ordinary resource in one call.
+- A route you do not describe works as before and is not in the document. Anybody can read the document, so leave out a route whose existence should not be public.
+
 ## Tables and migrations
 
 `context.schema(tables, migrationsDirectory)` registers your Drizzle tables and a migrations directory of your own. Each directory gets its own migrations tracking table, and your migrations run in the same pipeline as core's, in module registration order. Follow core's conventions: a `workspace_id` column on every table, indexes leading with it.

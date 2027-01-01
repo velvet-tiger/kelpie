@@ -1,5 +1,6 @@
 import type { KelpieModule } from '../../runtime/module.ts'
 import { handbookEvents } from './events.ts'
+import { handbookRoutes } from './openapi.ts'
 import { mountHandbookRoutes } from './routes.ts'
 import * as schema from './schema.ts'
 import { createHandbookService } from './service.ts'
@@ -36,6 +37,8 @@ export function createHandbookModule(migrationsDirectory: string): KelpieModule 
       context.routes((router) => {
         mountHandbookRoutes(router, { db: context.db, now: context.now, service })
       })
+
+      context.describeRoutes(handbookRoutes)
 
       registerHandbookTools(context.mcp, service)
 

@@ -10,6 +10,7 @@ import {
 } from './emailJobs.ts'
 import type { AuthEmailDependencies } from './emailJobs.ts'
 import { authEvents } from './events.ts'
+import { authRoutes } from './openapi.ts'
 import { mountAuthRoutes } from './routes.ts'
 import * as schema from './schema.ts'
 import { createAuthService } from './service.ts'
@@ -86,6 +87,8 @@ export function createAuthModule(migrationsDirectory: string): KelpieModule {
           cookie,
         })
       })
+
+      context.describeRoutes(authRoutes)
 
       // How a module signs a browser in. It verifies an identity its own way
       // and hands it here; everything from the cookie onwards is what a

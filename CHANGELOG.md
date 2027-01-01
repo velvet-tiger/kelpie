@@ -10,6 +10,18 @@ While the major version is `0`, a minor bump may break the API.
 
 ## [Unreleased]
 
+### Added
+
+- **An OpenAPI 3.1 document for the REST API.** `GET /v1/openapi.json` answers
+  it with no credentials, for the modules the deployment runs. It has every
+  core and `ai` endpoint's parameters, request and response schemas, errors and
+  scope. The same document for the open-source modules is in
+  `docs/openapi.json`.
+- **`context.describeRoutes` in the module context.** A module outside core
+  adds its own `/v1` routes to the document. `@kelpie/server` exports the
+  helpers for it: `crudRoutes`, `pageQuery` and the other query helpers. A
+  module that does not call it works as before.
+
 ### Changed
 
 - **Default MCP sign-in lists the members, without their emails.** A new scope,

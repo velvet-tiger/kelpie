@@ -1,4 +1,5 @@
 import type { KelpieModule } from '../../runtime/module.ts'
+import { tagsRoutes } from './openapi.ts'
 import { mountTagsRoutes } from './routes.ts'
 import { createTagsService } from './service.ts'
 import { registerTagsTools } from './tools.ts'
@@ -37,6 +38,8 @@ export function createTagsModule(): KelpieModule {
       context.routes((router) => {
         mountTagsRoutes(router, { db: context.db, now: context.now, service })
       })
+
+      context.describeRoutes(tagsRoutes)
 
       registerTagsTools(context.mcp, service)
 

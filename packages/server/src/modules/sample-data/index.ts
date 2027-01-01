@@ -1,4 +1,5 @@
 import type { KelpieModule } from '../../runtime/module.ts'
+import { sampleDataRoutes } from './openapi.ts'
 import { mountSampleDataRoutes } from './routes.ts'
 import { createSampleDataService } from './service.ts'
 import { registerSampleDataTools } from './tools.ts'
@@ -45,6 +46,8 @@ export function createSampleDataModule(): KelpieModule {
       context.routes((router) => {
         mountSampleDataRoutes(router, { db: context.db, now: context.now, service })
       })
+
+      context.describeRoutes(sampleDataRoutes)
 
       registerSampleDataTools(context.mcp, service)
 
