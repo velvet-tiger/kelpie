@@ -419,6 +419,12 @@ function groupHasMembers(group: number): boolean {
       return false
     }
 
+    // macOS answers EPERM, not ESRCH, while a group holds only exited processes
+    // that their parent has not reaped yet. The group is still there, so keep waiting.
+    if (errorCode(error) === 'EPERM') {
+      return true
+    }
+
     throw error
   }
 }
