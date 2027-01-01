@@ -173,3 +173,18 @@ export function pageBody<T>(
 ): { data: Record<string, unknown>[]; next_cursor: string | null } {
   return { data: page.items.map(render), next_cursor: page.nextCursor }
 }
+
+/**
+ * Whether an `If-None-Match` header names this tag. The comparison is weak, as
+ * RFC 9110 asks for this header, so a `W/` prefix a proxy added still matches.
+ */
+export function matchesEtag(header: string | undefined, etag: string): boolean {
+  if (header === undefined) {
+    return false
+  }
+
+  return header
+    .split(',')
+    .map((candidate) => candidate.trim())
+    .some((candidate) => candidate === '*' || candidate.replace(/^W\//u, '') === etag)
+}

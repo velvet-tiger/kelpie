@@ -83,7 +83,8 @@ export const aiRoutes: readonly RouteDescription[] = [
     tag: 'AI',
     summary: 'Research an identified person and propose records',
     description:
-      'A scoped key also needs the read scope of the records the research looks at, such as `people:read`.',
+      'A scoped key also needs `companies:read`, or the run can fail when it looks for the company. With `existing_person_id` it also needs `people:read` and `positions:read`.',
+    errors: [404],
     body: { name: 'PersonIntakeResearch', schema: researchBody },
     responses: [intakeStarted],
   },
@@ -105,7 +106,7 @@ export const aiRoutes: readonly RouteDescription[] = [
     tag: 'AI',
     summary: 'Write the chosen records',
     description:
-      'Each item has its own result. One that fails does not undo the others. Each `key` is unique, and at most one item is a person. A scoped key also needs the write scope of the record type of each item, or that item fails.',
+      'Each item has its own result. One that fails does not undo the others. Each `key` is unique. At most one item is a person, and its `key` is `person`. A scoped key also needs the write scope of the record type of each item, or that item fails. A company item that names an existing company needs only `companies:read`.',
     body: { name: 'PersonIntakeApply', schema: applyBody },
     responses: [
       {

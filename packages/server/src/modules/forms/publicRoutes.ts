@@ -6,7 +6,7 @@ import { z } from 'zod'
 import type { CaptchaAccess } from '../../lib/captcha.ts'
 import type { Database } from '../../lib/database.ts'
 import { AppError } from '../../lib/errors.ts'
-import { readJsonBody } from '../../lib/http.ts'
+import { matchesEtag, readJsonBody } from '../../lib/http.ts'
 import { requireCapability } from '../../runtime/entitlements.ts'
 import type { EntitlementRegistry } from '../../runtime/entitlements.ts'
 import { moduleCapabilityName } from '../../runtime/moduleConfig.ts'
@@ -260,19 +260,4 @@ function embedEtag(page: string, policy: string): string {
   const digest = createHash('sha256').update(policy, 'utf8').update('\n').update(page, 'utf8')
 
   return `"${digest.digest('base64url')}"`
-}
-
-/**
- * Whether an `If-None-Match` header names this tag. The comparison is weak, as
- * RFC 9110 asks for this header, so a `W/` prefix a proxy added still matches.
- */
-function matchesEtag(header: string | undefined, etag: string): boolean {
-  if (header === undefined) {
-    return false
-  }
-
-  return header
-    .split(',')
-    .map((candidate) => candidate.trim())
-    .some((candidate) => candidate === '*' || candidate.replace(/^W\//u, '') === etag)
 }

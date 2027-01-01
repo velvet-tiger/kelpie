@@ -39,7 +39,7 @@ export const bulkActionsRoutes: readonly RouteDescription[] = [
     tag: 'Bulk actions',
     summary: 'Count the records a bulk action would touch',
     description:
-      '`params` needs `action`. With an `action`, the caller needs the role that action asks for. A scoped key also needs the scope of what the action does, such as `people:delete`.',
+      '`params` needs `action`. With an `action`, the caller needs the role that action asks for, and a scoped key needs the scope of what it does, such as `people:delete`. A scoped key always needs the read scope of the record type.',
     body: { name: 'BulkActionPreviewRequest', schema: bulkPreviewRequestSchema },
     errors: [404],
     responses: [
@@ -53,7 +53,7 @@ export const bulkActionsRoutes: readonly RouteDescription[] = [
     tag: 'Bulk actions',
     summary: 'Start a bulk action',
     description:
-      'The work runs as a job. Read the job to follow it. A scoped key also needs the scope of what the action does, such as `people:delete`. The caller needs the role the action asks for. An `Idempotency-Key` has at most 255 characters.',
+      'The work runs as a job. Read the job to follow it. A scoped key also needs the read scope of the record type, and the scope of what the action does, such as `people:read` and `people:delete`. The caller needs the role the action asks for. An `Idempotency-Key` has at most 255 characters.',
     body: { name: 'BulkActionRequest', schema: bulkActionRequestSchema },
     errors: [404],
     responses: [{ status: 202, description: 'The queued job.', json: job }],
@@ -85,7 +85,7 @@ export const bulkActionsRoutes: readonly RouteDescription[] = [
     tag: 'Bulk actions',
     summary: 'Cancel a bulk action job',
     description:
-      'Records the job already changed stay changed. The caller needs the role the action asks for. A scoped key also needs the scope of what the action does, such as `people:delete`.',
+      'Records the job already changed stay changed. The caller needs the role the action asks for. A scoped key also needs the read scope of the record type, and the scope of what the action does, such as `people:read` and `people:delete`.',
     responses: [{ status: 200, description: 'The job.', json: job }],
   },
   {

@@ -258,6 +258,9 @@
               }
             }
           },
+          "304": {
+            "description": "The document has not changed since the `ETag` in `If-None-Match`."
+          },
           "429": {
             "$ref": "#/components/responses/Error429"
           },
@@ -568,6 +571,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
           },
           "409": {
             "$ref": "#/components/responses/Error409"
@@ -12301,7 +12307,7 @@
           "Bulk actions"
         ],
         "summary": "Count the records a bulk action would touch",
-        "description": "`params` needs `action`. With an `action`, the caller needs the role that action asks for. A scoped key also needs the scope of what the action does, such as `people:delete`.\n\nScope: `bulk_actions:read`.",
+        "description": "`params` needs `action`. With an `action`, the caller needs the role that action asks for, and a scoped key needs the scope of what it does, such as `people:delete`. A scoped key always needs the read scope of the record type.\n\nScope: `bulk_actions:read`.",
         "security": [
           {
             "apiKey": [
@@ -12378,7 +12384,7 @@
           "Bulk actions"
         ],
         "summary": "Start a bulk action",
-        "description": "The work runs as a job. Read the job to follow it. A scoped key also needs the scope of what the action does, such as `people:delete`. The caller needs the role the action asks for. An `Idempotency-Key` has at most 255 characters.\n\nScope: `bulk_actions:read`.",
+        "description": "The work runs as a job. Read the job to follow it. A scoped key also needs the read scope of the record type, and the scope of what the action does, such as `people:read` and `people:delete`. The caller needs the role the action asks for. An `Idempotency-Key` has at most 255 characters.\n\nScope: `bulk_actions:read`.",
         "security": [
           {
             "apiKey": [
@@ -12630,7 +12636,7 @@
           "Bulk actions"
         ],
         "summary": "Cancel a bulk action job",
-        "description": "Records the job already changed stay changed. The caller needs the role the action asks for. A scoped key also needs the scope of what the action does, such as `people:delete`.\n\nScope: `bulk_actions:read`.",
+        "description": "Records the job already changed stay changed. The caller needs the role the action asks for. A scoped key also needs the read scope of the record type, and the scope of what the action does, such as `people:read` and `people:delete`.\n\nScope: `bulk_actions:read`.",
         "security": [
           {
             "apiKey": [
@@ -17386,7 +17392,7 @@
           "AI"
         ],
         "summary": "Research an identified person and propose records",
-        "description": "A scoped key also needs the read scope of the records the research looks at, such as `people:read`.\n\nScope: `ai:write`.",
+        "description": "A scoped key also needs `companies:read`, or the run can fail when it looks for the company. With `existing_person_id` it also needs `people:read` and `positions:read`.\n\nScope: `ai:write`.",
         "security": [
           {
             "apiKey": [
@@ -17431,6 +17437,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
           },
           "409": {
             "$ref": "#/components/responses/Error409"
@@ -17517,7 +17526,7 @@
           "AI"
         ],
         "summary": "Write the chosen records",
-        "description": "Each item has its own result. One that fails does not undo the others. Each `key` is unique, and at most one item is a person. A scoped key also needs the write scope of the record type of each item, or that item fails.\n\nScope: `ai:write`.",
+        "description": "Each item has its own result. One that fails does not undo the others. Each `key` is unique. At most one item is a person, and its `key` is `person`. A scoped key also needs the write scope of the record type of each item, or that item fails. A company item that names an existing company needs only `companies:read`.\n\nScope: `ai:write`.",
         "security": [
           {
             "apiKey": [

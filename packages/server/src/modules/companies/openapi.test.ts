@@ -21,12 +21,16 @@ import { coreModules } from '../core.ts'
  * for a response that matches its schema with no field left out of it, and for
  * each `sort` it documents. Every list's query parameters are compared with the
  * ones its handler reads.
+ *
+ * Not covered: the `ai` module, whose tables this database does not have, the
+ * public form routes, and the lists named in `EMPTY_LISTS`.
  */
 
 const connectionString = testDatabaseUrl(process.env)
 
 const parameterSchema = z.object({
   name: z.string().optional(),
+  in: z.string().optional(),
   required: z.boolean().optional(),
   schema: z.object({ enum: z.array(z.string()).optional() }).optional(),
 })
@@ -58,6 +62,21 @@ const openObjectSchema = z.looseObject({
   properties: z.record(z.string(), z.unknown()),
   additionalProperties: z.undefined().optional(),
 })
+
+/** Lists with no record here, so only their envelope is checked. A record needs a job, an agent run or a consent. */
+const EMPTY_LISTS = ['/v1/agent-runs', '/v1/bulk-actions', '/v1/oauth/grants']
+
+/** Records the sample data has none of. */
+const EXTRA_RECORDS: readonly (readonly [string, Readonly<Record<string, unknown>>])[] = [
+  ['/v1/agents', { name: 'Agent', endpoint: 'https://agent.example.com/run' }],
+  ['/v1/api-keys', { name: 'agent', kind: 'workspace' }],
+  ['/v1/custom_fields', { object_type: 'company', key: 'region', label: 'Region', type: 'text' }],
+  ['/v1/consent_purposes', { slug: 'news', label: 'News' }],
+  ['/v1/form-blocked-senders', { email: 'spam@example.com' }],
+  ['/v1/forms', { name: 'Contact', fields: [{ label: 'Email', type: 'email', map_to: 'person.email' }] }],
+  ['/v1/lists', { name: 'Targets', target_type: 'company' }],
+  ['/v1/webhooks', { url: 'https://hooks.example.com/kelpie', events: ['record.created'] }],
+]
 
 type Operation = z.infer<typeof operationSchema>
 
@@ -91,6 +110,23 @@ describe.skipIf(connectionString === undefined)('the OpenAPI document describes 
     })
 
     expect(installed.status).toBe(201)
+
+    for (const [path, body] of EXTRA_RECORDS) {
+      const created = await client.send('POST', path, { body, cookie: acme.cookie })
+
+      expect(created.status, `${path}: ${await created.clone().text()}`).toBe(201)
+    }
+
+    const companyId = await firstId('/v1/companies')
+
+    for (const [path, body] of [
+      ['/v1/decisions', { target_type: 'company', target_id: companyId, body: 'We renew in March' }],
+      [`/v1/lists/${await firstId('/v1/lists')}/members`, { target_type: 'company', target_id: companyId }],
+    ] as const) {
+      const created = await client.send('POST', path, { body, cookie: acme.cookie })
+
+      expect(created.status, `${path}: ${await created.clone().text()}`).toBe(201)
+    }
 
     const served = describeApi(harness.contributions)
 
@@ -127,6 +163,30 @@ describe.skipIf(connectionString === undefined)('the OpenAPI document describes 
     return client.send('GET', path, { cookie: acme.cookie })
   }
 
+  async function firstId(path: string): Promise<string> {
+    return readString(readList(await (await get(path)).json())[0], 'id')
+  }
+
+  /** Every `GET` under one record of a list that has one: `/v1/lists/l1/members`. */
+  async function nestedReads(): Promise<readonly (readonly [string, Operation])[]> {
+    const reads: (readonly [string, Operation])[] = []
+
+    for (const [path, item] of Object.entries(document.paths)) {
+      const parent = /^(.+)\/\{id\}\/[^{]+$/u.exec(path)?.[1]
+
+      if (
+        item.get !== undefined &&
+        parent !== undefined &&
+        document.paths[parent]?.get !== undefined &&
+        !EMPTY_LISTS.includes(parent)
+      ) {
+        reads.push([path.replace('{id}', await firstId(parent)), item.get])
+      }
+    }
+
+    return reads
+  }
+
   /** @returns What is wrong with the response to one documented `GET`, or undefined. */
   async function mismatch(path: string, operation: Operation): Promise<string | undefined> {
     const response = await get(path)
@@ -154,10 +214,27 @@ describe.skipIf(connectionString === undefined)('the OpenAPI document describes 
     })
   }
 
-  it('answers every plain read with the documented shape', async () => {
-    const problems: string[] = []
+  it('has a record in every list but the named ones', async () => {
+    const empty: string[] = []
 
-    for (const [path, operation] of plainReads()) {
+    for (const [path] of plainReads()) {
+      const body = readRecord(await (await get(path)).json())
+
+      if (Array.isArray(body.data) && body.data.length === 0) {
+        empty.push(path)
+      }
+    }
+
+    expect(empty.sort()).toEqual(EMPTY_LISTS)
+  })
+
+  it('answers every plain and nested read with the documented shape', async () => {
+    const problems: string[] = []
+    const nested = await nestedReads()
+
+    expect(nested.length).toBeGreaterThan(4)
+
+    for (const [path, operation] of [...plainReads(), ...nested]) {
       problems.push(...[await mismatch(path, operation)].filter((problem) => problem !== undefined))
     }
 
@@ -191,12 +268,12 @@ describe.skipIf(connectionString === undefined)('the OpenAPI document describes 
     const queries = vi.spyOn(HonoRequest.prototype, 'queries')
 
     try {
-      for (const [path, item] of Object.entries(document.paths)) {
-        const parameters = item.get?.parameters.filter((parameter) => parameter.name !== undefined)
+      const reads = Object.entries(document.paths).flatMap(([path, item]) =>
+        item.get === undefined || path.includes('{') ? [] : [[path, item.get] as const],
+      )
 
-        if (parameters === undefined || path.includes('{')) {
-          continue
-        }
+      for (const [path, operation] of [...reads, ...(await nestedReads())]) {
+        const parameters = operation.parameters.filter((parameter) => parameter.in === 'query')
 
         // A handler stops at a required parameter that is missing, so each gets a value.
         const required = parameters.filter((parameter) => parameter.required === true)

@@ -94,6 +94,7 @@ const sessionRoutes: readonly RouteDescription[] = [
     summary: 'Move the session to another workspace',
     access: 'session',
     body: { name: 'WorkspaceSwitch', schema: switchWorkspaceBodySchema },
+    errors: [404],
     responses: [{ status: 200, description: 'The session after the move.', json: session }],
   },
   {

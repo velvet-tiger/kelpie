@@ -4,6 +4,7 @@ import { mcpToolSchema, publicConfigSchema } from '@kelpie/schemas'
 import { Hono } from 'hono'
 import { z } from 'zod'
 
+import { matchesEtag } from './lib/http.ts'
 import { buildOpenApiDocument } from './lib/openapi.ts'
 import type { OpenApiDocument } from './lib/openapi.ts'
 import type { RouteDescription } from './lib/routeDescriptions.ts'
@@ -45,6 +46,7 @@ const appRoutes: readonly RouteDescription[] = [
         description: 'An OpenAPI 3.1 document.',
         json: { name: 'OpenApiDocument', schema: z.record(z.string(), z.unknown()) },
       },
+      { status: 304, description: 'The document has not changed since the `ETag` in `If-None-Match`.' },
     ],
   },
 ]
@@ -111,7 +113,7 @@ export function createOpenApiRouter(
     context.header('ETag', etag)
     context.header('Cache-Control', 'public, max-age=300')
 
-    if (context.req.header('If-None-Match') === etag) {
+    if (matchesEtag(context.req.header('If-None-Match'), etag)) {
       return context.body(null, 304)
     }
 

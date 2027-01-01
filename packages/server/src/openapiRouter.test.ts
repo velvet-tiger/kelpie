@@ -80,6 +80,38 @@ describe('the OpenAPI document', () => {
     expect(etag).not.toBe('')
     expect(second.status).toBe(304)
     expect(await second.text()).toBe('')
+
+    // A proxy that compresses the body may mark the tag weak.
+    const weak = await harness.app.request('/v1/openapi.json', { headers: { 'If-None-Match': `"other", W/${etag}` } })
+
+    expect(weak.status).toBe(304)
+  })
+
+  it('answers 500, every time, when two descriptions clash', async () => {
+    const description = {
+      method: 'GET',
+      path: '/widgets',
+      operationId: 'widgets_list',
+      tag: 'Widgets',
+      summary: 'List widgets',
+      responses: [{ status: 200, description: 'The widgets.' }],
+    } as const
+    const { app } = await createTestApp({
+      modules: [
+        {
+          id: 'widgets',
+          structural: true,
+          register(context) {
+            context.describeRoutes([description, description])
+
+            return Promise.resolve()
+          },
+        },
+      ],
+    })
+
+    expect((await app.request('/v1/openapi.json')).status).toBe(500)
+    expect((await app.request('/v1/openapi.json')).status).toBe(500)
   })
 
   it('describes the routes of a module outside core with the scopes it declared', async () => {
