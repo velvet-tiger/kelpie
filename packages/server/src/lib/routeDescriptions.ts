@@ -11,6 +11,9 @@ import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE } from './pagination.ts'
  * generator reads it from the rules that enforce it (`lib/apiKeyScopes.ts`).
  */
 
+/** The error statuses the document has a description for. */
+export type DescribedErrorStatus = 400 | 401 | 403 | 404 | 409 | 413 | 415 | 422 | 429
+
 export type DescribedMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 /** A schema and the name it takes under `components.schemas`, which is a type name in a generated client. */
@@ -35,12 +38,14 @@ export interface RequestBodyDescription extends NamedSchema {
   readonly optional?: boolean
 }
 
-/** A success response. With no body, `json`, `page` and `contentType` are all absent. */
+/** A success response. With no body, the fields after `description` are all absent. */
 export interface ResponseDescription {
   readonly status: number
   readonly description: string
   /** A JSON body. */
   readonly json?: NamedSchema
+  /** A JSON body in any one of these shapes. */
+  readonly anyOf?: readonly NamedSchema[]
   /** One item of a `{ data, next_cursor }` envelope. */
   readonly page?: NamedSchema
   /** A body that is not JSON, such as `text/csv`. */
@@ -71,6 +76,12 @@ export interface RouteDescription {
   /** False for a `POST` that ignores `Idempotency-Key`. Every other `POST` with credentials honours it. */
   readonly idempotencyKey?: false
   readonly responses: readonly ResponseDescription[]
+  /**
+   * Error statuses beyond the ones the generator works out from the method,
+   * the path, the body and the access. A `404` for a record the body names is
+   * the usual one.
+   */
+  readonly errors?: readonly DescribedErrorStatus[]
 }
 
 /** The query parameters every cursor-paged list takes. `sorts` is the resource's own sort table. */
@@ -149,6 +160,9 @@ export interface CrudResource {
   readonly defaultSort: string
   readonly filters?: readonly QueryParameterDescription[]
   readonly removeQuery?: readonly QueryParameterDescription[]
+  /** Error statuses the generator does not work out. */
+  readonly listErrors?: readonly DescribedErrorStatus[]
+  readonly createErrors?: readonly DescribedErrorStatus[]
   /** Extra rules, by operation. */
   readonly notes?: Partial<Record<'list' | 'create' | 'get' | 'update' | 'remove', string>>
 }
@@ -172,6 +186,7 @@ export function crudRoutes(resource: CrudResource): readonly RouteDescription[] 
       ...noted(notes.list),
       query: [...(resource.filters ?? []), ...pageQuery(resource.sorts, resource.defaultSort)],
       responses: [{ status: 200, description: `A page of ${many}.`, page: record }],
+      ...(resource.listErrors === undefined ? {} : { errors: resource.listErrors }),
     },
     {
       method: 'POST',
@@ -182,6 +197,7 @@ export function crudRoutes(resource: CrudResource): readonly RouteDescription[] 
       ...noted(notes.create),
       body: { name: `${record.name}Create`, schema: resource.create },
       responses: [{ status: 201, description: 'Created.', json: record }],
+      ...(resource.createErrors === undefined ? {} : { errors: resource.createErrors }),
     },
     {
       method: 'GET',
@@ -214,3 +230,7 @@ export function crudRoutes(resource: CrudResource): readonly RouteDescription[] 
     },
   ]
 }
+
+/** What the `addresses` of a person or a company must meet, which a schema cannot say. */
+export const ADDRESS_RULES =
+  '`addresses` holds at most one of each `kind`. When it is not empty, exactly one is `primary`. Each needs at least one location field, and `country` is an ISO 3166-1 alpha-2 code.'

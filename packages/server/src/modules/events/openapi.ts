@@ -22,6 +22,8 @@ import {
 
 const attendance: NamedSchema = { name: 'Attendance', schema: attendanceSchema }
 
+const RANGE_RULE = '`ends_at` is not before `starts_at`.'
+
 const attendanceStatus = enumQuery(
   'status',
   'Keeps the attendances in any of these states.',
@@ -40,6 +42,8 @@ export const eventsRoutes: readonly RouteDescription[] = [
     record: { name: 'Event', schema: eventSchema },
     create: createEventBody,
     update: updateEventBody,
+    createErrors: [404],
+    notes: { create: RANGE_RULE, update: RANGE_RULE },
     sorts: EVENT_SORTS,
     defaultSort: DEFAULT_EVENT_SORT,
     filters: [
@@ -47,8 +51,8 @@ export const eventsRoutes: readonly RouteDescription[] = [
       enumQuery('status', 'Keeps the events in any of these states.', EVENT_STATUSES, { repeatable: true }),
       enumQuery('format', 'Keeps the events of any of these formats.', EVENT_FORMATS, { repeatable: true }),
       idQuery('owner_id', 'Keeps the events any of these members own.'),
-      { name: 'from', description: 'The start of a time range.', schema: z.iso.datetime() },
-      { name: 'to', description: 'The end of a time range.', schema: z.iso.datetime() },
+      { name: 'from', description: 'Keeps the events that start at or after this time.', schema: z.iso.datetime() },
+      { name: 'to', description: 'Keeps the events that start at or before this time.', schema: z.iso.datetime() },
     ],
   }),
   {
@@ -78,6 +82,7 @@ export const eventsRoutes: readonly RouteDescription[] = [
     record: attendance,
     create: createAttendanceBody,
     update: updateAttendanceBody,
+    createErrors: [404],
     sorts: ATTENDANCE_SORTS,
     defaultSort: DEFAULT_ATTENDANCE_SORT,
     filters: [

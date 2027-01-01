@@ -17,6 +17,7 @@ export const raisesRoutes: readonly RouteDescription[] = [
     record: { name: 'Raise', schema: raiseSchema },
     create: createBody,
     update: updateBody,
+    createErrors: [404],
     sorts: RAISE_SORTS,
     defaultSort: DEFAULT_RAISE_SORT,
     filters: [

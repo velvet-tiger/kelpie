@@ -17,6 +17,7 @@ export const opportunitiesRoutes: readonly RouteDescription[] = [
     record: { name: 'Opportunity', schema: opportunitySchema },
     create: createBody,
     update: updateBody,
+    createErrors: [404],
     sorts: OPPORTUNITY_SORTS,
     defaultSort: DEFAULT_OPPORTUNITY_SORT,
     filters: [

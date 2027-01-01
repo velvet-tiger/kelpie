@@ -49,6 +49,7 @@ const sessionRoutes: readonly RouteDescription[] = [
     description: 'Sets the session cookie. A wrong address or password is a `401`.',
     access: 'anyone',
     body: { name: 'LogIn', schema: logInBody },
+    errors: [401],
     responses: [{ status: 200, description: 'Signed in.', json: signedIn }],
   },
   {
@@ -150,6 +151,7 @@ const credentialRoutes: readonly RouteDescription[] = [
     summary: 'Set a new password with a reset token',
     access: 'anyone',
     body: { name: 'PasswordResetConfirm', schema: resetConfirmBody },
+    errors: [401],
     responses: [NO_CONTENT],
   },
   {
@@ -169,6 +171,7 @@ const credentialRoutes: readonly RouteDescription[] = [
     summary: 'Verify an address with its token',
     access: 'anyone',
     body: { name: 'EmailVerificationConfirm', schema: verifyEmailConfirmBody },
+    errors: [401],
     responses: [NO_CONTENT],
   },
 ]

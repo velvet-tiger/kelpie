@@ -17,6 +17,7 @@ export const activitiesRoutes: readonly RouteDescription[] = [
       { ...idQuery('target_id', 'The record.'), repeatable: false, required: true },
       ...pageQuery(ACTIVITY_SORTS, DEFAULT_ACTIVITY_SORT),
     ],
+    errors: [404],
     responses: [{ status: 200, description: 'A page of activity.', page: { name: 'Activity', schema: activitySchema } }],
   },
 ]

@@ -16,6 +16,7 @@ export const decisionsRoutes: readonly RouteDescription[] = [
     record: { name: 'Decision', schema: decisionSchema },
     create: createBody,
     update: updateBody,
+    createErrors: [404],
     sorts: DECISION_SORTS,
     defaultSort: DEFAULT_DECISION_SORT,
     filters: [

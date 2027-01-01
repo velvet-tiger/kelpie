@@ -94,6 +94,45 @@ describe('buildOpenApiDocument', () => {
     expect(parameters(list)).not.toContainEqual(header)
   })
 
+  it('lists the error statuses a route can answer with, and the ones it adds', () => {
+    const statuses = (route: RouteDescription): readonly string[] =>
+      Object.values(build(route).paths)
+        .flatMap((item) => Object.values(item))
+        .flatMap((operation) => Object.keys(operation.responses ?? {}))
+
+    expect(statuses(list)).toEqual(['200', '401', '403', '429', 'default'])
+    expect(statuses({ ...list, errors: [404, 401] })).toEqual(['200', '401', '403', '404', '429', 'default'])
+    expect(statuses(create)).toContain('409')
+  })
+
+  it('refers to the named schemas of a response that has several shapes', () => {
+    const document = build(list, {
+      ...create,
+      responses: [
+        {
+          status: 201,
+          description: 'One of two.',
+          anyOf: [
+            { name: 'Widget', schema: widgetSchema },
+            { name: 'Gadget', schema: z.object({ size: z.int() }) },
+          ],
+        },
+      ],
+    })
+
+    expect(document.paths['/v1/widgets/{id}/parts']?.post?.responses).toMatchObject({
+      201: {
+        content: {
+          'application/json': {
+            schema: {
+              anyOf: [{ $ref: '#/components/schemas/Widget' }, { $ref: '#/components/schemas/Gadget' }],
+            },
+          },
+        },
+      },
+    })
+  })
+
   it('refuses a route described twice', () => {
     expect(() => build(list, { ...list, operationId: 'other' })).toThrow(OpenApiDescriptionError)
   })

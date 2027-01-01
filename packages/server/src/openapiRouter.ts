@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto'
+
 import { mcpToolSchema, publicConfigSchema } from '@kelpie/schemas'
 import { Hono } from 'hono'
 import { z } from 'zod'
@@ -58,20 +60,64 @@ export function describeApi(
   })
 }
 
+interface ServedDocument {
+  readonly text: string
+  readonly etag: string
+}
+
+function renderDocument(document: OpenApiDocument): ServedDocument {
+  const text = JSON.stringify(document)
+
+  return { text, etag: `"${createHash('sha256').update(text).digest('base64url')}"` }
+}
+
+/** Runs `produce` once. Later calls get the same value, or the same error. */
+function once<Value>(produce: () => Value): () => Value {
+  let settled: { readonly value: Value } | { readonly error: unknown } | undefined
+
+  return () => {
+    if (settled === undefined) {
+      try {
+        settled = { value: produce() }
+      } catch (error) {
+        // Any error, because it is kept to be thrown again and not handled.
+        settled = { error }
+      }
+    }
+
+    if ('error' in settled) {
+      throw settled.error
+    }
+
+    return settled.value
+  }
+}
+
 /**
- * The router for the document. It is built on the first request and then kept:
- * the module list is fixed at boot, and most processes are never asked.
+ * The router for the document. It is built and serialised on the first request
+ * and then kept: the module list is fixed at boot, and most processes are never
+ * asked. Anybody may call this, so a request must cost no more than sending the
+ * text, also when two descriptions clash and there is no document.
  */
 export function createOpenApiRouter(
   contributions: Pick<ModuleContributions, 'routeDescriptions' | 'routeScopeRules'>,
 ): Hono {
   const router = new Hono()
-  let document: OpenApiDocument | undefined
+  const served = once(() => renderDocument(describeApi(contributions)))
 
   router.get('/openapi.json', (context) => {
-    document ??= describeApi(contributions)
+    const { text, etag } = served()
 
-    return context.json(document)
+    context.header('ETag', etag)
+    context.header('Cache-Control', 'public, max-age=300')
+
+    if (context.req.header('If-None-Match') === etag) {
+      return context.body(null, 304)
+    }
+
+    context.header('Content-Type', 'application/json')
+
+    return context.body(text)
   })
 
   return router

@@ -26,6 +26,7 @@ export const listsRoutes: readonly RouteDescription[] = [
       enumQuery('target_type', 'The type of the record.', RECORD_TARGET_TYPES, { required: true }),
       { ...idQuery('target_id', 'The record.'), repeatable: false, required: true },
     ],
+    errors: [404],
     responses: [
       { status: 200, description: 'The memberships.', page: { name: 'ListMembership', schema: listMembershipSchema } },
     ],

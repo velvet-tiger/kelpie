@@ -57,6 +57,7 @@ const formRoutes: readonly RouteDescription[] = [
     record: form,
     create: createBody,
     update: updateBody,
+    createErrors: [404],
     sorts: FORM_SORTS,
     defaultSort: DEFAULT_FORM_SORT,
     filters: [termQuery(), enumQuery('status', 'Keeps the forms in this state.', FORM_STATUSES)],
@@ -172,7 +173,8 @@ const submissionRoutes: readonly RouteDescription[] = [
     operationId: 'form_submissions_mark_spam',
     tag: 'Form submissions',
     summary: 'Mark an accepted submission as spam',
-    description: 'A scoped key also needs the delete scope of each record in `delete_record_ids`.',
+    description:
+      'A scoped key also needs the delete scope of each record in `delete_record_ids`. Deleting a person also needs the write scope of each kept record that the submission linked the person to. `block_sender` needs an email answer on the submission.',
     body: { name: 'FormSubmissionMarkSpam', schema: markSpamBody },
     responses: [
       {

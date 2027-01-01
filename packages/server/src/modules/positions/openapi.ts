@@ -15,6 +15,7 @@ export const positionsRoutes: readonly RouteDescription[] = crudRoutes({
   record: { name: 'Position', schema: positionSchema },
   create: createBody,
   update: updateBody,
+  createErrors: [404],
   sorts: POSITION_SORTS,
   defaultSort: DEFAULT_POSITION_SORT,
   filters: [

@@ -55,9 +55,12 @@ function isExempt(method: string, path: string): boolean {
   // `/mcp`, where the gate runs again.
   // `/v1/account` ends at a segment boundary: a later `/v1/accounting` must
   // stay gated.
+  // The API description holds no workspace data and needs no credentials, so
+  // sending one must not make it fail.
+  const describesApi = method === 'GET' && path === '/v1/openapi.json'
   const accountPath = path === '/v1/account' || path.startsWith('/v1/account/')
 
-  return path.startsWith('/v1/auth/') || accountPath || path.startsWith('/v1/oauth/') ||
+  return describesApi || path.startsWith('/v1/auth/') || accountPath || path.startsWith('/v1/oauth/') ||
     (method === 'DELETE' && WORKSPACE_DELETE_PATH.test(path))
 }
 

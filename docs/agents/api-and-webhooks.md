@@ -26,7 +26,7 @@ Keys come from Admin → API keys (workspace) or Account → API keys (personal)
 
 `GET /v1/openapi.json` answers an OpenAPI 3.1 document for your Kelpie, with no credentials. It has every endpoint's parameters, request and response schemas, errors and scope. Use it to generate a client, or import it into an API tool. The document for the open-source modules is also in the repository, at [openapi.json](../openapi.json).
 
-Some rules do not fit in a schema, such as "send at least one of these two fields". Where an operation has one, its description says so, and the API answers `422` with the field named.
+Some rules do not fit in a schema, such as "send at least one of these two fields". The description of an operation names the main ones. When a request breaks a rule, the API answers `422` with the field named.
 
 Generate a client that ignores fields it does not know. Changes within `/v1` only add.
 

@@ -72,6 +72,16 @@ describe('the OpenAPI document', () => {
     expect(await response.json()).toEqual(describeApi(harness.contributions))
   })
 
+  it('answers 304 to a caller that already has it', async () => {
+    const first = await harness.app.request('/v1/openapi.json')
+    const etag = first.headers.get('ETag') ?? ''
+    const second = await harness.app.request('/v1/openapi.json', { headers: { 'If-None-Match': etag } })
+
+    expect(etag).not.toBe('')
+    expect(second.status).toBe(304)
+    expect(await second.text()).toBe('')
+  })
+
   it('describes the routes of a module outside core with the scopes it declared', async () => {
     const { contributions } = await createTestApp({
       modules: [

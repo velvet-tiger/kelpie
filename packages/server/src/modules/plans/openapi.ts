@@ -16,6 +16,7 @@ export const plansRoutes: readonly RouteDescription[] = crudRoutes({
   record: { name: 'PlanItem', schema: planItemSchema },
   create: createBody,
   update: updateBody,
+  createErrors: [404],
   sorts: PLAN_ITEM_SORTS,
   defaultSort: DEFAULT_PLAN_ITEM_SORT,
   filters: [

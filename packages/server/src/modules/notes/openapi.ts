@@ -15,6 +15,8 @@ export const notesRoutes: readonly RouteDescription[] = crudRoutes({
   record: { name: 'Note', schema: noteSchema },
   create: createBody,
   update: updateBody,
+  listErrors: [404],
+  createErrors: [404],
   sorts: NOTE_SORTS,
   defaultSort: DEFAULT_NOTE_SORT,
   filters: [

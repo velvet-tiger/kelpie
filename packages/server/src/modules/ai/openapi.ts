@@ -71,6 +71,8 @@ export const aiRoutes: readonly RouteDescription[] = [
     operationId: 'person_intake_identify',
     tag: 'AI',
     summary: 'Find who some pasted notes are about',
+    description:
+      'A scoped key also needs `people:read`, or the run fails.',
     body: { name: 'PersonIntakeIdentify', schema: identifyBody },
     responses: [intakeStarted],
   },
@@ -80,6 +82,8 @@ export const aiRoutes: readonly RouteDescription[] = [
     operationId: 'person_intake_research',
     tag: 'AI',
     summary: 'Research an identified person and propose records',
+    description:
+      'A scoped key also needs the read scope of the records the research looks at, such as `people:read`.',
     body: { name: 'PersonIntakeResearch', schema: researchBody },
     responses: [intakeStarted],
   },
@@ -100,7 +104,8 @@ export const aiRoutes: readonly RouteDescription[] = [
     operationId: 'person_intake_apply',
     tag: 'AI',
     summary: 'Write the chosen records',
-    description: 'Each item has its own result. One that fails does not undo the others.',
+    description:
+      'Each item has its own result. One that fails does not undo the others. Each `key` is unique, and at most one item is a person. A scoped key also needs the write scope of the record type of each item, or that item fails.',
     body: { name: 'PersonIntakeApply', schema: applyBody },
     responses: [
       {

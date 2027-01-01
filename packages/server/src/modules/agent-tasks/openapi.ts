@@ -34,6 +34,8 @@ export const agentTasksRoutes: readonly RouteDescription[] = [
     operationId: 'agent_tasks_resolve',
     tag: 'Agent tasks',
     summary: 'Build the prompt of a task for one record',
+    description:
+      'A scoped key also needs the read scope of the target type, or `dashboard:read` for a workspace task.',
     body: { name: 'AgentTaskResolve', schema: resolveBody },
     responses: [
       {
@@ -49,7 +51,8 @@ export const agentTasksRoutes: readonly RouteDescription[] = [
     operationId: 'agent_tasks_run',
     tag: 'Agent tasks',
     summary: 'Send a task to a registered agent',
-    description: 'Answers before the dispatch happens. Read the run to follow its status.',
+    description:
+      'Answers before the dispatch happens. Read the run to follow its status. A scoped key also needs the read scope of the target type and the write scope of everything the run may write, such as `notes:write`.',
     body: { name: 'AgentTaskRun', schema: runBody },
     responses: [{ status: 201, description: 'The queued run.', json: run }],
   },
@@ -85,6 +88,6 @@ export const agentTasksRoutes: readonly RouteDescription[] = [
     update: updateAgentBody,
     sorts: AGENT_SORTS,
     defaultSort: DEFAULT_AGENT_SORT,
-    notes: { update: 'A null `auth_header` clears the stored one.' },
+    notes: { update: 'A null `auth_header` clears the stored one. So does a new `endpoint` sent without an `auth_header`.' },
   }),
 ]

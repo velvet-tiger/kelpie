@@ -1,13 +1,9 @@
 import { personSchema } from '@kelpie/schemas'
 
-import { crudRoutes, idQuery, termQuery } from '../../lib/routeDescriptions.ts'
+import { ADDRESS_RULES, crudRoutes, idQuery, termQuery } from '../../lib/routeDescriptions.ts'
 import type { RouteDescription } from '../../lib/routeDescriptions.ts'
 import { DEFAULT_PERSON_SORT, PERSON_SORTS } from './repository.ts'
 import { createBody, updateBody } from './routes.ts'
-
-/** What the schema of `addresses` checks and JSON Schema cannot say. */
-const ADDRESS_RULES =
-  '`addresses` holds at most one of each `kind`. When it is not empty, exactly one is `primary`. Each needs at least one location field, and `country` is an ISO 3166-1 alpha-2 code.'
 
 /** `/v1/people`, as the OpenAPI document describes it. */
 export const peopleRoutes: readonly RouteDescription[] = crudRoutes({

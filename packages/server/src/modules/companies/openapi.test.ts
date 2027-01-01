@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest'
+import { HonoRequest } from 'hono/request'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { z } from 'zod'
 
 import { rateLimitConfigFrom, rateLimitConfigSchema } from '../../lib/rateLimit.ts'
@@ -17,7 +18,9 @@ import { coreModules } from '../core.ts'
  *
  * Companies are checked in full: what each route accepts, and the exact fields
  * it answers. Every other list and read that needs no required query is checked
- * for a response that matches its schema, and for each `sort` it documents.
+ * for a response that matches its schema with no field left out of it, and for
+ * each `sort` it documents. Every list's query parameters are compared with the
+ * ones its handler reads.
  */
 
 const connectionString = testDatabaseUrl(process.env)
@@ -41,6 +44,19 @@ const documentSchema = z.object({
   components: z.object({
     schemas: z.record(z.string(), z.object({ properties: z.record(z.string(), z.json()).optional() })),
   }),
+})
+
+/** A `JSON.parse` reviver that refuses unlisted fields on each object schema that lists some. */
+function closeObjects(_key: string, value: unknown): unknown {
+  const lists = openObjectSchema.safeParse(value)
+
+  return lists.success ? { ...lists.data, additionalProperties: false } : value
+}
+
+const openObjectSchema = z.looseObject({
+  type: z.literal('object'),
+  properties: z.record(z.string(), z.unknown()),
+  additionalProperties: z.undefined().optional(),
 })
 
 type Operation = z.infer<typeof operationSchema>
@@ -86,11 +102,17 @@ describe.skipIf(connectionString === undefined)('the OpenAPI document describes 
     await database.close()
   })
 
-  /** Turns a schema from the document into one that can check a value. */
+  /**
+   * Turns a schema from the document into one that can check a value.
+   *
+   * The document leaves response objects open, so that a client accepts a field
+   * added later. Here each is closed, so that a field the document does not have
+   * fails. A request schema is closed already.
+   */
   function validatorFor(schema: z.infer<ReturnType<typeof z.json>>): z.ZodType {
     const local = `{"allOf":[${JSON.stringify(schema)}],"$defs":${definitions}}`
 
-    return z.fromJSONSchema(JSON.parse(local.replaceAll('#/components/schemas/', '#/$defs/')))
+    return z.fromJSONSchema(JSON.parse(local.replaceAll('#/components/schemas/', '#/$defs/'), closeObjects))
   }
 
   function component(name: string): z.ZodType {
@@ -161,6 +183,43 @@ describe.skipIf(connectionString === undefined)('the OpenAPI document describes 
 
     expect(problems).toEqual([])
     expect(checked).toBeGreaterThan(10)
+  })
+
+  it('documents exactly the query parameters each list reads', async () => {
+    const problems: string[] = []
+    const query = vi.spyOn(HonoRequest.prototype, 'query')
+    const queries = vi.spyOn(HonoRequest.prototype, 'queries')
+
+    try {
+      for (const [path, item] of Object.entries(document.paths)) {
+        const parameters = item.get?.parameters.filter((parameter) => parameter.name !== undefined)
+
+        if (parameters === undefined || path.includes('{')) {
+          continue
+        }
+
+        // A handler stops at a required parameter that is missing, so each gets a value.
+        const required = parameters.filter((parameter) => parameter.required === true)
+        const search = new URLSearchParams(
+          required.map((parameter) => [parameter.name ?? '', parameter.schema?.enum?.[0] ?? 'x']),
+        )
+
+        query.mockClear()
+        queries.mockClear()
+        await get(`${path}?${search.toString()}`)
+
+        const read = new Set([...query.mock.calls, ...queries.mock.calls].flat().map(String))
+        const documented = parameters.map((parameter) => parameter.name ?? '')
+
+        if ([...read].sort().join() !== documented.sort().join()) {
+          problems.push(`${path} reads ${[...read].sort().join()} and documents ${documented.join()}`)
+        }
+      }
+    } finally {
+      vi.restoreAllMocks()
+    }
+
+    expect(problems).toEqual([])
   })
 
   it('accepts every documented sort', async () => {

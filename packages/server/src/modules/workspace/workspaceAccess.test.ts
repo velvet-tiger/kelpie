@@ -161,6 +161,12 @@ describe.skipIf(connectionString === undefined)('workspace access gate', () => {
       expect(account.status).toBe(200)
     })
 
+    it('serves the API description, which needs no credentials, to the blocked workspace member', async () => {
+      const response = await client.send('GET', '/v1/openapi.json', { cookie: blocked.cookie })
+
+      expect(response.status).toBe(200)
+    })
+
     it('lets the blocked workspace member reach account deletion', async () => {
       const response = await client.send('POST', '/v1/account/delete', {
         cookie: blocked.cookie,

@@ -17,6 +17,7 @@ export const partnershipsRoutes: readonly RouteDescription[] = [
     record: { name: 'Partnership', schema: partnershipSchema },
     create: createBody,
     update: updateBody,
+    createErrors: [404],
     sorts: PARTNERSHIP_SORTS,
     defaultSort: DEFAULT_PARTNERSHIP_SORT,
     filters: [

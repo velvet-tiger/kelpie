@@ -5,6 +5,10 @@ import type { RouteDescription } from '../../lib/routeDescriptions.ts'
 import { CANDIDATE_SORTS, DEFAULT_CANDIDATE_SORT, DEFAULT_ROLE_SORT, ROLE_SORTS } from './repository.ts'
 import { createCandidateBody, createRoleBody, updateCandidateBody, updateRoleBody } from './routes.ts'
 
+/** What `interview_stage` must meet, which the schema cannot say. */
+const STAGE_RULE =
+  '`interview_stage` is only for a candidate who is in process, and such a candidate always has one.'
+
 /** `/v1/roles` and `/v1/candidates`, as the OpenAPI document describes them. */
 export const hiringRoutes: readonly RouteDescription[] = [
   ...crudRoutes({
@@ -32,6 +36,8 @@ export const hiringRoutes: readonly RouteDescription[] = [
     record: { name: 'Candidate', schema: candidateSchema },
     create: createCandidateBody,
     update: updateCandidateBody,
+    createErrors: [404],
+    notes: { create: STAGE_RULE, update: STAGE_RULE },
     sorts: CANDIDATE_SORTS,
     defaultSort: DEFAULT_CANDIDATE_SORT,
     filters: [

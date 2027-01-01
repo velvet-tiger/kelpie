@@ -357,6 +357,9 @@
           "400": {
             "$ref": "#/components/responses/Error400"
           },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
           "403": {
             "$ref": "#/components/responses/Error403"
           },
@@ -826,6 +829,9 @@
           "400": {
             "$ref": "#/components/responses/Error400"
           },
+          "401": {
+            "$ref": "#/components/responses/Error401"
+          },
           "403": {
             "$ref": "#/components/responses/Error403"
           },
@@ -915,6 +921,9 @@
           },
           "400": {
             "$ref": "#/components/responses/Error400"
+          },
+          "401": {
+            "$ref": "#/components/responses/Error401"
           },
           "403": {
             "$ref": "#/components/responses/Error403"
@@ -1212,11 +1221,6 @@
             "session": []
           }
         ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
-          }
-        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1275,7 +1279,7 @@
           "Workspaces"
         ],
         "summary": "Fill the handbook from a template",
-        "description": "Scope: `handbook:write`.",
+        "description": "Needs a member who is an admin, so a workspace key is refused. With `replace`, a scoped key also needs `handbook:delete`.\n\nScope: `handbook:write`.",
         "security": [
           {
             "apiKey": [
@@ -1495,7 +1499,7 @@
           "Workspaces"
         ],
         "summary": "Delete a workspace and everything in it",
-        "description": "Scope: `workspace:write`.",
+        "description": "Only the owner can do this, so a workspace key is refused.\n\nScope: `workspace:write`.",
         "security": [
           {
             "apiKey": [
@@ -2246,11 +2250,6 @@
         "security": [
           {
             "session": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/IdempotencyKey"
           }
         ],
         "requestBody": {
@@ -3755,6 +3754,9 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
           "422": {
             "$ref": "#/components/responses/Error422"
           },
@@ -4746,6 +4748,9 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
           "409": {
             "$ref": "#/components/responses/Error409"
           },
@@ -5093,6 +5098,9 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
           "422": {
             "$ref": "#/components/responses/Error422"
           },
@@ -5155,6 +5163,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
           },
           "409": {
             "$ref": "#/components/responses/Error409"
@@ -5973,6 +5984,9 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
           "409": {
             "$ref": "#/components/responses/Error409"
           },
@@ -6189,7 +6203,7 @@
           "Deals"
         ],
         "summary": "Convert a deal to another pipeline record",
-        "description": "Creates a new record and keeps the source, whose `converted_to` then names the new one. A scoped key also needs the write scope of the target type.\n\nScope: `deals:write`.",
+        "description": "Creates a new record and keeps the source, whose `converted_to` then names the new one. A deal, a raise and a partnership need a company: link one to the source first, or send `company_id`. A scoped key also needs the write scope of the target type.\n\nScope: `deals:write`.",
         "security": [
           {
             "apiKey": [
@@ -6229,7 +6243,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConvertedPipelineRecord"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Deal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Enquiry"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Opportunity"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Raise"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Partnership"
+                    }
+                  ]
                 }
               }
             }
@@ -6494,6 +6524,9 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
           "409": {
             "$ref": "#/components/responses/Error409"
           },
@@ -6710,7 +6743,7 @@
           "Enquiries"
         ],
         "summary": "Convert an enquiry to another pipeline record",
-        "description": "Creates a new record and keeps the source, whose `converted_to` then names the new one. A scoped key also needs the write scope of the target type.\n\nScope: `enquiries:write`.",
+        "description": "Creates a new record and keeps the source, whose `converted_to` then names the new one. A deal, a raise and a partnership need a company: link one to the source first, or send `company_id`. A scoped key also needs the write scope of the target type.\n\nScope: `enquiries:write`.",
         "security": [
           {
             "apiKey": [
@@ -6750,7 +6783,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConvertedPipelineRecord"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Deal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Enquiry"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Opportunity"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Raise"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Partnership"
+                    }
+                  ]
                 }
               }
             }
@@ -7015,6 +7064,9 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
           "409": {
             "$ref": "#/components/responses/Error409"
           },
@@ -7231,7 +7283,7 @@
           "Opportunities"
         ],
         "summary": "Convert an opportunity to another pipeline record",
-        "description": "Creates a new record and keeps the source, whose `converted_to` then names the new one. A scoped key also needs the write scope of the target type.\n\nScope: `opportunities:write`.",
+        "description": "Creates a new record and keeps the source, whose `converted_to` then names the new one. A deal, a raise and a partnership need a company: link one to the source first, or send `company_id`. A scoped key also needs the write scope of the target type.\n\nScope: `opportunities:write`.",
         "security": [
           {
             "apiKey": [
@@ -7271,7 +7323,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConvertedPipelineRecord"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Deal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Enquiry"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Opportunity"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Raise"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Partnership"
+                    }
+                  ]
                 }
               }
             }
@@ -7536,6 +7604,9 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
           "409": {
             "$ref": "#/components/responses/Error409"
           },
@@ -7752,7 +7823,7 @@
           "Partnerships"
         ],
         "summary": "Convert a partnership to another pipeline record",
-        "description": "Creates a new record and keeps the source, whose `converted_to` then names the new one. A scoped key also needs the write scope of the target type.\n\nScope: `partnerships:write`.",
+        "description": "Creates a new record and keeps the source, whose `converted_to` then names the new one. A deal, a raise and a partnership need a company: link one to the source first, or send `company_id`. A scoped key also needs the write scope of the target type.\n\nScope: `partnerships:write`.",
         "security": [
           {
             "apiKey": [
@@ -7792,7 +7863,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConvertedPipelineRecord"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Deal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Enquiry"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Opportunity"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Raise"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Partnership"
+                    }
+                  ]
                 }
               }
             }
@@ -8042,6 +8129,9 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
           "409": {
             "$ref": "#/components/responses/Error409"
           },
@@ -8258,7 +8348,7 @@
           "Raises"
         ],
         "summary": "Convert a raise to another pipeline record",
-        "description": "Creates a new record and keeps the source, whose `converted_to` then names the new one. A scoped key also needs the write scope of the target type.\n\nScope: `raises:write`.",
+        "description": "Creates a new record and keeps the source, whose `converted_to` then names the new one. A deal, a raise and a partnership need a company: link one to the source first, or send `company_id`. A scoped key also needs the write scope of the target type.\n\nScope: `raises:write`.",
         "security": [
           {
             "apiKey": [
@@ -8298,7 +8388,23 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ConvertedPipelineRecord"
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/Deal"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Enquiry"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Opportunity"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Raise"
+                    },
+                    {
+                      "$ref": "#/components/schemas/Partnership"
+                    }
+                  ]
                 }
               }
             }
@@ -8891,7 +8997,7 @@
           "Candidates"
         ],
         "summary": "Create a candidate",
-        "description": "Scope: `candidates:write`.",
+        "description": "`interview_stage` is only for a candidate who is in process, and such a candidate always has one.\n\nScope: `candidates:write`.",
         "security": [
           {
             "apiKey": [
@@ -8936,6 +9042,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
           },
           "409": {
             "$ref": "#/components/responses/Error409"
@@ -9020,7 +9129,7 @@
           "Candidates"
         ],
         "summary": "Update a candidate",
-        "description": "A field that is absent is left as it is.\n\nScope: `candidates:write`.",
+        "description": "A field that is absent is left as it is. `interview_stage` is only for a candidate who is in process, and such a candidate always has one.\n\nScope: `candidates:write`.",
         "security": [
           {
             "apiKey": [
@@ -9230,7 +9339,7 @@
           {
             "name": "from",
             "in": "query",
-            "description": "The start of a time range.",
+            "description": "Keeps the events that start at or after this time.",
             "required": false,
             "schema": {
               "type": "string",
@@ -9240,7 +9349,7 @@
           {
             "name": "to",
             "in": "query",
-            "description": "The end of a time range.",
+            "description": "Keeps the events that start at or before this time.",
             "required": false,
             "schema": {
               "type": "string",
@@ -9342,7 +9451,7 @@
           "Events"
         ],
         "summary": "Create an event",
-        "description": "Scope: `events:write`.",
+        "description": "`ends_at` is not before `starts_at`.\n\nScope: `events:write`.",
         "security": [
           {
             "apiKey": [
@@ -9387,6 +9496,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
           },
           "409": {
             "$ref": "#/components/responses/Error409"
@@ -9471,7 +9583,7 @@
           "Events"
         ],
         "summary": "Update an event",
-        "description": "A field that is absent is left as it is.\n\nScope: `events:write`.",
+        "description": "A field that is absent is left as it is. `ends_at` is not before `starts_at`.\n\nScope: `events:write`.",
         "security": [
           {
             "apiKey": [
@@ -10022,6 +10134,9 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
           "409": {
             "$ref": "#/components/responses/Error409"
           },
@@ -10558,6 +10673,9 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
           "409": {
             "$ref": "#/components/responses/Error409"
           },
@@ -10979,6 +11097,9 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
           "409": {
             "$ref": "#/components/responses/Error409"
           },
@@ -11354,6 +11475,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
           },
           "422": {
             "$ref": "#/components/responses/Error422"
@@ -12177,7 +12301,7 @@
           "Bulk actions"
         ],
         "summary": "Count the records a bulk action would touch",
-        "description": "`params` needs `action`.\n\nScope: `bulk_actions:read`.",
+        "description": "`params` needs `action`. With an `action`, the caller needs the role that action asks for. A scoped key also needs the scope of what the action does, such as `people:delete`.\n\nScope: `bulk_actions:read`.",
         "security": [
           {
             "apiKey": [
@@ -12223,6 +12347,9 @@
           "403": {
             "$ref": "#/components/responses/Error403"
           },
+          "404": {
+            "$ref": "#/components/responses/Error404"
+          },
           "409": {
             "$ref": "#/components/responses/Error409"
           },
@@ -12251,7 +12378,7 @@
           "Bulk actions"
         ],
         "summary": "Start a bulk action",
-        "description": "The work runs as a job. Read the job to follow it. A scoped key also needs the scope of what the action does, such as `people:delete`.\n\nScope: `bulk_actions:read`.",
+        "description": "The work runs as a job. Read the job to follow it. A scoped key also needs the scope of what the action does, such as `people:delete`. The caller needs the role the action asks for. An `Idempotency-Key` has at most 255 characters.\n\nScope: `bulk_actions:read`.",
         "security": [
           {
             "apiKey": [
@@ -12296,6 +12423,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
           },
           "409": {
             "$ref": "#/components/responses/Error409"
@@ -12500,7 +12630,7 @@
           "Bulk actions"
         ],
         "summary": "Cancel a bulk action job",
-        "description": "Records the job already changed stay changed.\n\nScope: `bulk_actions:read`.",
+        "description": "Records the job already changed stay changed. The caller needs the role the action asks for. A scoped key also needs the scope of what the action does, such as `people:delete`.\n\nScope: `bulk_actions:read`.",
         "security": [
           {
             "apiKey": [
@@ -12563,7 +12693,7 @@
           "Bulk actions"
         ],
         "summary": "Download the file of a finished job",
-        "description": "Only the caller that started the job can download its file.\n\nScope: `bulk_actions:read`.",
+        "description": "Only the caller that started the job can download its file. A job whose file is not ready answers `409`.\n\nScope: `bulk_actions:read`.",
         "security": [
           {
             "apiKey": [
@@ -12603,6 +12733,9 @@
           },
           "404": {
             "$ref": "#/components/responses/Error404"
+          },
+          "409": {
+            "$ref": "#/components/responses/Error409"
           },
           "429": {
             "$ref": "#/components/responses/Error429"
@@ -13183,6 +13316,9 @@
           },
           "403": {
             "$ref": "#/components/responses/Error403"
+          },
+          "404": {
+            "$ref": "#/components/responses/Error404"
           },
           "409": {
             "$ref": "#/components/responses/Error409"
@@ -14148,7 +14284,7 @@
           "Form submissions"
         ],
         "summary": "Mark an accepted submission as spam",
-        "description": "A scoped key also needs the delete scope of each record in `delete_record_ids`.\n\nScope: `forms:write`.",
+        "description": "A scoped key also needs the delete scope of each record in `delete_record_ids`. Deleting a person also needs the write scope of each kept record that the submission linked the person to. `block_sender` needs an email answer on the submission.\n\nScope: `forms:write`.",
         "security": [
           {
             "apiKey": [
@@ -15425,7 +15561,7 @@
           "Agent tasks"
         ],
         "summary": "Build the prompt of a task for one record",
-        "description": "Scope: `agent_tasks:write`.",
+        "description": "A scoped key also needs the read scope of the target type, or `dashboard:read` for a workspace task.\n\nScope: `agent_tasks:write`.",
         "security": [
           {
             "apiKey": [
@@ -15510,7 +15646,7 @@
           "Agent tasks"
         ],
         "summary": "Send a task to a registered agent",
-        "description": "Answers before the dispatch happens. Read the run to follow its status.\n\nScope: `agent_tasks:write`.",
+        "description": "Answers before the dispatch happens. Read the run to follow its status. A scoped key also needs the read scope of the target type and the write scope of everything the run may write, such as `notes:write`.\n\nScope: `agent_tasks:write`.",
         "security": [
           {
             "apiKey": [
@@ -16012,7 +16148,7 @@
           "Registered agents"
         ],
         "summary": "Update a registered agent",
-        "description": "A field that is absent is left as it is. A null `auth_header` clears the stored one.\n\nScope: `agents:write`.",
+        "description": "A field that is absent is left as it is. A null `auth_header` clears the stored one. So does a new `endpoint` sent without an `auth_header`.\n\nScope: `agents:write`.",
         "security": [
           {
             "apiKey": [
@@ -17176,7 +17312,7 @@
           "AI"
         ],
         "summary": "Find who some pasted notes are about",
-        "description": "Scope: `ai:write`.",
+        "description": "A scoped key also needs `people:read`, or the run fails.\n\nScope: `ai:write`.",
         "security": [
           {
             "apiKey": [
@@ -17250,7 +17386,7 @@
           "AI"
         ],
         "summary": "Research an identified person and propose records",
-        "description": "Scope: `ai:write`.",
+        "description": "A scoped key also needs the read scope of the records the research looks at, such as `people:read`.\n\nScope: `ai:write`.",
         "security": [
           {
             "apiKey": [
@@ -17381,7 +17517,7 @@
           "AI"
         ],
         "summary": "Write the chosen records",
-        "description": "Each item has its own result. One that fails does not undo the others.\n\nScope: `ai:write`.",
+        "description": "Each item has its own result. One that fails does not undo the others. Each `key` is unique, and at most one item is a person. A scoped key also needs the write scope of the record type of each item, or that item fails.\n\nScope: `ai:write`.",
         "security": [
           {
             "apiKey": [
@@ -17505,7 +17641,7 @@
         }
       },
       "Error404": {
-        "description": "No such record in this workspace.",
+        "description": "The record, or one that the request names, does not exist in this workspace.",
         "content": {
           "application/json": {
             "schema": {
@@ -20464,887 +20600,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "ConvertedPipelineRecord": {
-        "anyOf": [
-          {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "name": {
-                "type": "string"
-              },
-              "company_id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "stage_id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "value_cents": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "currency": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "owner_id": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "expected_close": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "person_ids": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "competitors": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "risks": {
-                "type": "string"
-              },
-              "why_win": {
-                "type": "string"
-              },
-              "summary": {
-                "type": "string"
-              },
-              "tags": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "external_id": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "converted_to": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "target_type": {
-                        "type": "string",
-                        "enum": [
-                          "enquiry",
-                          "deal",
-                          "opportunity",
-                          "raise",
-                          "partnership"
-                        ]
-                      },
-                      "target_id": {
-                        "type": "string",
-                        "minLength": 1
-                      }
-                    },
-                    "required": [
-                      "target_type",
-                      "target_id"
-                    ]
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "custom_fields": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "maxLength": 65536
-                    },
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "maxItems": 100,
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 120
-                      }
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "amount_cents": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        "currency": {
-                          "type": "string",
-                          "pattern": "^[A-Z]{3}$"
-                        }
-                      },
-                      "required": [
-                        "amount_cents",
-                        "currency"
-                      ]
-                    }
-                  ]
-                }
-              },
-              "created_at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "updated_at": {
-                "type": "string",
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "company_id",
-              "stage_id",
-              "value_cents",
-              "currency",
-              "owner_id",
-              "expected_close",
-              "person_ids",
-              "competitors",
-              "risks",
-              "why_win",
-              "summary",
-              "tags",
-              "external_id",
-              "converted_to",
-              "custom_fields",
-              "created_at",
-              "updated_at"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "name": {
-                "type": "string"
-              },
-              "source": {
-                "type": "string"
-              },
-              "stage_id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "company_id": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "owner_id": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "converted_deal_id": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "converted_to": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "target_type": {
-                        "type": "string",
-                        "enum": [
-                          "enquiry",
-                          "deal",
-                          "opportunity",
-                          "raise",
-                          "partnership"
-                        ]
-                      },
-                      "target_id": {
-                        "type": "string",
-                        "minLength": 1
-                      }
-                    },
-                    "required": [
-                      "target_type",
-                      "target_id"
-                    ]
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "person_ids": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "summary": {
-                "type": "string"
-              },
-              "tags": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "custom_fields": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "maxLength": 65536
-                    },
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "maxItems": 100,
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 120
-                      }
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "amount_cents": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        "currency": {
-                          "type": "string",
-                          "pattern": "^[A-Z]{3}$"
-                        }
-                      },
-                      "required": [
-                        "amount_cents",
-                        "currency"
-                      ]
-                    }
-                  ]
-                }
-              },
-              "created_at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "updated_at": {
-                "type": "string",
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "source",
-              "stage_id",
-              "company_id",
-              "owner_id",
-              "converted_deal_id",
-              "converted_to",
-              "person_ids",
-              "summary",
-              "tags",
-              "custom_fields",
-              "created_at",
-              "updated_at"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "name": {
-                "type": "string"
-              },
-              "kind": {
-                "type": "string"
-              },
-              "stage_id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "company_id": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "owner_id": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "expected_close": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "person_ids": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "summary": {
-                "type": "string"
-              },
-              "tags": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "converted_to": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "target_type": {
-                        "type": "string",
-                        "enum": [
-                          "enquiry",
-                          "deal",
-                          "opportunity",
-                          "raise",
-                          "partnership"
-                        ]
-                      },
-                      "target_id": {
-                        "type": "string",
-                        "minLength": 1
-                      }
-                    },
-                    "required": [
-                      "target_type",
-                      "target_id"
-                    ]
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "custom_fields": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "maxLength": 65536
-                    },
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "maxItems": 100,
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 120
-                      }
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "amount_cents": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        "currency": {
-                          "type": "string",
-                          "pattern": "^[A-Z]{3}$"
-                        }
-                      },
-                      "required": [
-                        "amount_cents",
-                        "currency"
-                      ]
-                    }
-                  ]
-                }
-              },
-              "created_at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "updated_at": {
-                "type": "string",
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "kind",
-              "stage_id",
-              "company_id",
-              "owner_id",
-              "expected_close",
-              "person_ids",
-              "summary",
-              "tags",
-              "converted_to",
-              "custom_fields",
-              "created_at",
-              "updated_at"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "name": {
-                "type": "string"
-              },
-              "company_id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "stage_id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "check_size_cents": {
-                "anyOf": [
-                  {
-                    "type": "integer",
-                    "minimum": -9007199254740991,
-                    "maximum": 9007199254740991
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "currency": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "thesis_fit": {
-                "type": "string"
-              },
-              "pass_reason": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "owner_id": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "expected_close": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "person_ids": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "summary": {
-                "type": "string"
-              },
-              "tags": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "converted_to": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "target_type": {
-                        "type": "string",
-                        "enum": [
-                          "enquiry",
-                          "deal",
-                          "opportunity",
-                          "raise",
-                          "partnership"
-                        ]
-                      },
-                      "target_id": {
-                        "type": "string",
-                        "minLength": 1
-                      }
-                    },
-                    "required": [
-                      "target_type",
-                      "target_id"
-                    ]
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "custom_fields": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "maxLength": 65536
-                    },
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "maxItems": 100,
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 120
-                      }
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "amount_cents": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        "currency": {
-                          "type": "string",
-                          "pattern": "^[A-Z]{3}$"
-                        }
-                      },
-                      "required": [
-                        "amount_cents",
-                        "currency"
-                      ]
-                    }
-                  ]
-                }
-              },
-              "created_at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "updated_at": {
-                "type": "string",
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "company_id",
-              "stage_id",
-              "check_size_cents",
-              "currency",
-              "thesis_fit",
-              "pass_reason",
-              "owner_id",
-              "expected_close",
-              "person_ids",
-              "summary",
-              "tags",
-              "converted_to",
-              "custom_fields",
-              "created_at",
-              "updated_at"
-            ]
-          },
-          {
-            "type": "object",
-            "properties": {
-              "id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "name": {
-                "type": "string"
-              },
-              "company_id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "stage_id": {
-                "type": "string",
-                "minLength": 1
-              },
-              "kind": {
-                "type": "string"
-              },
-              "next_touchpoint": {
-                "type": [
-                  "string",
-                  "null"
-                ]
-              },
-              "owner_id": {
-                "anyOf": [
-                  {
-                    "type": "string",
-                    "minLength": 1
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "goals": {
-                "type": "string"
-              },
-              "success_looks_like": {
-                "type": "string"
-              },
-              "person_ids": {
-                "type": "array",
-                "items": {
-                  "type": "string",
-                  "minLength": 1
-                }
-              },
-              "summary": {
-                "type": "string"
-              },
-              "tags": {
-                "type": "array",
-                "items": {
-                  "type": "string"
-                }
-              },
-              "converted_to": {
-                "anyOf": [
-                  {
-                    "type": "object",
-                    "properties": {
-                      "target_type": {
-                        "type": "string",
-                        "enum": [
-                          "enquiry",
-                          "deal",
-                          "opportunity",
-                          "raise",
-                          "partnership"
-                        ]
-                      },
-                      "target_id": {
-                        "type": "string",
-                        "minLength": 1
-                      }
-                    },
-                    "required": [
-                      "target_type",
-                      "target_id"
-                    ]
-                  },
-                  {
-                    "type": "null"
-                  }
-                ]
-              },
-              "custom_fields": {
-                "type": "object",
-                "propertyNames": {
-                  "type": "string"
-                },
-                "additionalProperties": {
-                  "anyOf": [
-                    {
-                      "type": "string",
-                      "maxLength": 65536
-                    },
-                    {
-                      "type": "number"
-                    },
-                    {
-                      "type": "boolean"
-                    },
-                    {
-                      "maxItems": 100,
-                      "type": "array",
-                      "items": {
-                        "type": "string",
-                        "minLength": 1,
-                        "maxLength": 120
-                      }
-                    },
-                    {
-                      "type": "object",
-                      "properties": {
-                        "amount_cents": {
-                          "type": "integer",
-                          "minimum": -9007199254740991,
-                          "maximum": 9007199254740991
-                        },
-                        "currency": {
-                          "type": "string",
-                          "pattern": "^[A-Z]{3}$"
-                        }
-                      },
-                      "required": [
-                        "amount_cents",
-                        "currency"
-                      ]
-                    }
-                  ]
-                }
-              },
-              "created_at": {
-                "type": "string",
-                "format": "date-time"
-              },
-              "updated_at": {
-                "type": "string",
-                "format": "date-time"
-              }
-            },
-            "required": [
-              "id",
-              "name",
-              "company_id",
-              "stage_id",
-              "kind",
-              "next_touchpoint",
-              "owner_id",
-              "goals",
-              "success_looks_like",
-              "person_ids",
-              "summary",
-              "tags",
-              "converted_to",
-              "custom_fields",
-              "created_at",
-              "updated_at"
-            ]
-          }
-        ]
       },
       "CreatedApiKey": {
         "type": "object",

@@ -17,6 +17,7 @@ export const dealsRoutes: readonly RouteDescription[] = [
     record: { name: 'Deal', schema: dealSchema },
     create: createBody,
     update: updateBody,
+    createErrors: [404],
     sorts: DEAL_SORTS,
     defaultSort: DEFAULT_DEAL_SORT,
     filters: [

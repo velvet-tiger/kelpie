@@ -38,8 +38,10 @@ export const bulkActionsRoutes: readonly RouteDescription[] = [
     operationId: 'bulk_actions_preview',
     tag: 'Bulk actions',
     summary: 'Count the records a bulk action would touch',
-    description: '`params` needs `action`.',
+    description:
+      '`params` needs `action`. With an `action`, the caller needs the role that action asks for. A scoped key also needs the scope of what the action does, such as `people:delete`.',
     body: { name: 'BulkActionPreviewRequest', schema: bulkPreviewRequestSchema },
+    errors: [404],
     responses: [
       { status: 200, description: 'The count.', json: { name: 'BulkActionPreview', schema: bulkActionPreviewSchema } },
     ],
@@ -51,8 +53,9 @@ export const bulkActionsRoutes: readonly RouteDescription[] = [
     tag: 'Bulk actions',
     summary: 'Start a bulk action',
     description:
-      'The work runs as a job. Read the job to follow it. A scoped key also needs the scope of what the action does, such as `people:delete`.',
+      'The work runs as a job. Read the job to follow it. A scoped key also needs the scope of what the action does, such as `people:delete`. The caller needs the role the action asks for. An `Idempotency-Key` has at most 255 characters.',
     body: { name: 'BulkActionRequest', schema: bulkActionRequestSchema },
+    errors: [404],
     responses: [{ status: 202, description: 'The queued job.', json: job }],
   },
   {
@@ -81,7 +84,8 @@ export const bulkActionsRoutes: readonly RouteDescription[] = [
     operationId: 'bulk_actions_cancel',
     tag: 'Bulk actions',
     summary: 'Cancel a bulk action job',
-    description: 'Records the job already changed stay changed.',
+    description:
+      'Records the job already changed stay changed. The caller needs the role the action asks for. A scoped key also needs the scope of what the action does, such as `people:delete`.',
     responses: [{ status: 200, description: 'The job.', json: job }],
   },
   {
@@ -90,7 +94,9 @@ export const bulkActionsRoutes: readonly RouteDescription[] = [
     operationId: 'bulk_actions_download',
     tag: 'Bulk actions',
     summary: 'Download the file of a finished job',
-    description: 'Only the caller that started the job can download its file.',
+    description:
+      'Only the caller that started the job can download its file. A job whose file is not ready answers `409`.',
+    errors: [409],
     responses: [{ status: 200, description: 'The file.', contentType: 'text/csv' }],
   },
 ]

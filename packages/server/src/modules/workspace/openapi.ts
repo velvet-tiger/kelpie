@@ -37,6 +37,9 @@ const settingsRoutes: readonly RouteDescription[] = [
     description: 'The address of the account must be verified.',
     access: 'session',
     body: { name: 'WorkspaceCreate', schema: createBody },
+    // The key belongs to the active workspace of the session, and a person's first
+    // call here has none. It is then ignored, so the document does not promise it.
+    idempotencyKey: false,
     responses: [{ status: 201, description: 'Created.', json: workspace }],
   },
   {
@@ -45,6 +48,8 @@ const settingsRoutes: readonly RouteDescription[] = [
     operationId: 'workspaces_seed_handbook',
     tag: 'Workspaces',
     summary: 'Fill the handbook from a template',
+    description:
+      'Needs a member who is an admin, so a workspace key is refused. With `replace`, a scoped key also needs `handbook:delete`.',
     body: { name: 'HandbookSeed', schema: seedHandbookBodySchema },
     responses: [
       {
@@ -78,6 +83,7 @@ const settingsRoutes: readonly RouteDescription[] = [
     operationId: 'workspaces_delete',
     tag: 'Workspaces',
     summary: 'Delete a workspace and everything in it',
+    description: 'Only the owner can do this, so a workspace key is refused.',
     query: [
       {
         name: 'name',
@@ -178,6 +184,9 @@ const membershipRoutes: readonly RouteDescription[] = [
     summary: 'Accept an invitation',
     access: 'session',
     body: { name: 'InviteAccept', schema: acceptBody },
+    // The key belongs to the active workspace of the session, and a person's first
+    // call here has none. It is then ignored, so the document does not promise it.
+    idempotencyKey: false,
     responses: [{ status: 200, description: 'The workspace that was joined.', json: workspace }],
   },
 ]

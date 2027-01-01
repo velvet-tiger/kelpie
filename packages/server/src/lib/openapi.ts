@@ -5,6 +5,7 @@ import type { RouteScopeRule } from './apiKeyScopes.ts'
 import { ERROR_CODES } from './errors.ts'
 import type { ErrorBody } from './errors.ts'
 import type {
+  DescribedErrorStatus,
   NamedSchema,
   QueryParameterDescription,
   RequestBodyDescription,
@@ -78,19 +79,17 @@ const errorBodySchema: z.ZodType<ErrorBody> = z.object({
 })
 
 /** Error statuses and when each is sent. */
-const ERROR_DESCRIPTIONS = {
+const ERROR_DESCRIPTIONS: Readonly<Record<DescribedErrorStatus, string>> = {
   400: 'The body is not readable in the content type this route takes.',
   401: 'The credentials are missing or not valid.',
   403: 'The credentials do not allow this: a missing scope, a role that is too low, or a feature that is off.',
-  404: 'No such record in this workspace.',
+  404: 'The record, or one that the request names, does not exist in this workspace.',
   409: 'The request conflicts with the current state, or with another use of the same `Idempotency-Key`.',
   413: 'The body is too large.',
   415: 'The body has a content type this route does not take.',
   422: 'The request is well formed and a value in it is not valid. `details` names each field.',
   429: 'Too many requests. Wait for the number of seconds in `Retry-After`.',
-} as const
-
-type DescribedErrorStatus = keyof typeof ERROR_DESCRIPTIONS
+}
 
 /**
  * Converts one Zod schema to the JSON Schema dialect OpenAPI 3.1 uses.
@@ -225,7 +224,13 @@ function pageSchema(item: NamedSchema, components: SchemaComponents): JsonObject
 }
 
 function successResponse(response: ResponseDescription, components: SchemaComponents): JsonObject {
-  const { description, json, page, contentType } = response
+  const { description, json, anyOf, page, contentType } = response
+
+  if (anyOf !== undefined) {
+    const schema = { anyOf: anyOf.map((named) => components.reference(named, 'response')) }
+
+    return { description, content: { 'application/json': { schema } } }
+  }
 
   if (json !== undefined) {
     return { description, content: { 'application/json': { schema: components.reference(json, 'response') } } }
@@ -240,14 +245,14 @@ function successResponse(response: ResponseDescription, components: SchemaCompon
     : { description, content: { [contentType]: { schema: { type: 'string' } } } }
 }
 
-/** The error statuses this route can answer with, from what the route takes. */
+/** The error statuses this route can answer with: what the route takes implies most, and it names the rest. */
 function errorStatusesOf(route: RouteDescription): readonly DescribedErrorStatus[] {
   const credentialled = route.access !== 'anyone'
   const named = pathParameterNames(route.path).length > 0
   const hasBody = route.body !== undefined
   const writes = route.method !== 'GET'
 
-  return [
+  const statuses: readonly DescribedErrorStatus[] = [
     ...(hasBody ? ([400] as const) : []),
     ...(credentialled ? ([401] as const) : []),
     ...(credentialled || writes ? ([403] as const) : []),
@@ -256,7 +261,10 @@ function errorStatusesOf(route: RouteDescription): readonly DescribedErrorStatus
     ...(hasBody ? ([413, 415] as const) : []),
     ...(hasBody || (route.query ?? []).length > 0 ? ([422] as const) : []),
     429,
+    ...(route.errors ?? []),
   ]
+
+  return [...new Set(statuses)].sort((left, right) => left - right)
 }
 
 function responsesOf(route: RouteDescription, components: SchemaComponents): JsonObject {

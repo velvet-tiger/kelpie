@@ -17,6 +17,7 @@ export const enquiriesRoutes: readonly RouteDescription[] = [
     record: { name: 'Enquiry', schema: enquirySchema },
     create: createBody,
     update: updateBody,
+    createErrors: [404],
     sorts: ENQUIRY_SORTS,
     defaultSort: DEFAULT_ENQUIRY_SORT,
     filters: [
