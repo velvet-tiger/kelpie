@@ -12,6 +12,27 @@ While the major version is `0`, a minor bump may break the API.
 
 ### Security
 
+- **`ws` is now `^8.23.4` via a root `overrides` pin.** GHSA-w7p6-25gg-jppr
+  is fixed in 8.23.2 and GHSA-8862-65x6-997w in 8.23.4: crafted WebSocket
+  frames could throw an uncaught `TypeError`, or keep inflating after the
+  payload limit when `permessage-deflate` is on. Kelpie does not depend on
+  `ws` itself. The lockfile resolved 8.23.1 as a transitive of `happy-dom`
+  (`@kelpie/ui` tests) and of the optional `openai` peer. No migration.
+- **`pg-boss` is now `^12.41.0`.** GHSA-hv8m-hv26-jwwv is fixed in 12.41.0:
+  an instance with `migrate: true` ran commands stored in the `bam` table as
+  written, with its own database role. `@kelpie/server` depended on
+  `^12.31.0` and the lockfile resolved 12.40.1. Kelpie uses one
+  `DATABASE_URL` role for migrate and runtime, and the persistent instance
+  sets `migrate: false`; only the throwaway migrator sets `migrate: true`.
+  The lockfile resolves 12.44.1. Schema version 49 (from 48 in 12.42.0) adds
+  one index, which builds in the background, and rewrites no rows.
+  `jobs.migrate()` runs it. From 12.40.1 through 12.44.1 there is no
+  application API change: `PgBoss`, `fromDrizzle`, `GroupOptions`, and
+  `JobWithMetadata` keep the shapes `@kelpie/server` uses. 12.44.0 makes a
+  retry with `retryDelay` 0 run at once on a notify queue instead of waiting
+  for the poll, which matches the port's documented default; jobs that retry
+  in production set `retryDelay: 30` and `retryBackoff`. Run `npm update` in
+  an assembly to pick the version up.
 - **`hono` is now `^4.13.28`.** GHSA-mw99-gmf7-9h45 is fixed in 4.13.28: a
   HEAD request ran the GET handler and left streaming bodies
   (`streamSSE()`, `stream()`, `ReadableStream`) running. `@kelpie/server`
